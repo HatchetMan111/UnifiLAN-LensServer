@@ -359,6 +359,17 @@ case_guest_agent_fallback() {
     assert_file /root/ntopng-vm.key "SSH-Key persistent für spätere --update-Läufe gesichert"
 }
 
+case_guest_ipv6_first() {
+    # Live-Fund (ProxSmartHome): hostname -I liefert zuerst fe80::… (aus der
+    # MAC), die IPv4-DHCP-Adresse folgt. Installer muss IPv4 wählen statt
+    # mit der Link-Local-Adresse SSH zu versuchen.
+    run_installer --single-nic
+    assert_eq "$RC" 0 "Install-Exit-Code 0 (IPv6-first)"
+    assert_contains "$OUT" "VM-IP: 10.0.0.42" "IPv4 statt fe80:: gewählt"
+    assert_not_contains "$OUT" "VM-IP: fe80::" "keine Link-Local als VM-IP akzeptiert"
+    assert_contains "$OUT" "http://10.0.0.42:3000/" "Summary zeigt IPv4-URL"
+}
+
 case_error_chain() {
     run_installer
     assert_eq "$RC" 9 "qm create-Fehler → Exit-Code 9 durchgereicht"
@@ -382,7 +393,7 @@ declare -A PRESETS=(
     [fresh_install]=fresh [id_skip]=occupied240 [mirror_port]=mirrorport
     [single_nic]=fresh [mirror_port_autosingle]=fresh
     [storage_missing]=nostorage [import_fail_output]=fresh [import_new_format]=fresh
-    [guest_agent_fallback]=fresh
+    [guest_agent_fallback]=fresh [guest_ipv6_first]=fresh
     [update_stopped]=existing-stopped [status_running]=status-running
     [status_stopped]=status-stopped [uninstall_yes]=uninstall
     [dup_hostname]=dup [options_custom]=fresh [help]=fresh
@@ -403,6 +414,9 @@ declare -A IMPORT_FORMAT=(
 declare -A GUEST_NOAGENT=(
     [guest_agent_fallback]=1
 )
+declare -A GUEST_V6FIRST=(
+    [guest_ipv6_first]=1
+)
 
 run_case() {
     local name="$1"
@@ -417,7 +431,8 @@ run_case() {
         HARNESS_DNS_MODE="${DNS_MODES[$name]:-ok}" HARNESS_FAIL_CREATE="${FAIL_CREATE[$name]:-0}" \
         HARNESS_FAIL_IMPORT="${FAIL_IMPORT[$name]:-0}" \
         HARNESS_IMPORT_FORMAT="${IMPORT_FORMAT[$name]:-alt}" \
-        HARNESS_GUEST_NOAGENT="${GUEST_NOAGENT[$name]:-0}" HARNESS_NEIGH_IP="10.0.0.99"
+        HARNESS_GUEST_NOAGENT="${GUEST_NOAGENT[$name]:-0}" HARNESS_NEIGH_IP="10.0.0.99" \
+        HARNESS_GUEST_V6FIRST="${GUEST_V6FIRST[$name]:-0}"
 
     if [[ "$name" == "non_root" ]]; then
         # Läuft bewusst ohne unshare (EUID bleibt unprivilegiert)
@@ -456,6 +471,7 @@ CASES=(
     import_fail_output
     import_new_format
     guest_agent_fallback
+    guest_ipv6_first
     update_stopped
     status_running
     status_stopped

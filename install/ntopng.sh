@@ -170,14 +170,19 @@ get_vm_ip() {
     # LAN per DHCP eine IP bekam, taucht in der Neighbor-Tabelle der Bridge
     # auf. Das rettet den Erststart, falls der Agent im Image (noch) nicht
     # läuft (Live-Fund ProxSmartHome: nach 120 s keine Agent-Antwort).
+    # Nur IPv4adressen akzeptieren: `hostname -I` liefert zuerst die
+    # IPv6-Link-Local-Adresse (fe80::…, aus der MAC gebildet) – die ist für
+    # SSH ohne Zone-ID unbrauchbar und erscheint, BEVOR DHCPv4 durch ist
+    # (Live-Fund ProxSmartHome): erste IPv4 wählen, sonst weiterwarten.
     local out="" mac=""
     out=$(qm guest exec "$1" -- hostname -I 2>/dev/null \
         | sed -n 's/.*"out-data":"\([^"]*\)".*/\1/p' \
-        | sed 's/\\n.*//' | awk '{print $1}' || true)
+        | sed 's/\\n.*//' \
+        | awk '{for(i=1;i<=NF;i++) if($i ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/){print $i; exit}}' || true)
     if [[ -z "$out" && -n "${MGMT_MAC:-}" ]]; then
         mac=$(printf '%s' "$MGMT_MAC" | tr '[:upper:]' '[:lower:]')
         out=$(ip neigh show dev "$VM_BRIDGE" 2>/dev/null \
-            | awk -v m="$mac" '{for(i=1;i<=NF;i++) if(tolower($i)==m){print $1; exit}}' || true)
+            | awk -v m="$mac" '$1 ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/ {for(i=1;i<=NF;i++) if(tolower($i)==m){print $1; exit}}' || true)
     fi
     echo "$out"
 }
@@ -398,8 +403,8 @@ wait_for_ssh() {
             return 0
         fi
         tries=$((tries + 1))
-        if [[ $tries -ge 60 ]]; then
-            err "SSH-Login nach 60 s nicht möglich (Cloud-Init fertig?)."
+        if [[ $tries -ge 90 ]]; then
+            err "SSH-Login nach 180 s nicht möglich (Cloud-Init fertig?)."
             info "Prüfe: qm console $VM_ID   (PVE-GUI noVNC) – Login-Fehler dort lesen."
             return 1
         fi
@@ -1014,10 +1019,13 @@ do_update() {
     info "Mirror-MAC aus qm-Konfig: $MIRROR_MAC"
 
     ensure_vm_running "$VM_ID"
+    # Auch bei schon laufender VM auf die IPv4 warten (DHCP/Agent können
+    # nach einem Fehlversuch noch nicht fertig sein) statt einmal zu prüfen.
+    wait_for_vm_agent "$VM_ID"
     local vm_ip
     vm_ip=$(get_vm_ip "$VM_ID")
     if [[ -z "$vm_ip" ]]; then
-        die "VM $VM_ID hat keine IP (Guest-Agent?).\n  Debug: qm guest exec $VM_ID -- hostname -I"
+        die "VM $VM_ID hat keine IPv4 (Guest-Agent?).\n  Debug: qm guest exec $VM_ID -- hostname -I"
     fi
     wait_for_ssh "$vm_ip"
     verify_vm_dns "$vm_ip"
