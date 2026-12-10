@@ -3,7 +3,7 @@
 One-Click-Installer (Proxmox VE) für die tiefere Sicht auf dein UniFi-Netzwerk: **UnifiLAN-Lens** setzt [ntopng](https://www.ntop.org/products/traffic-analysis/ntopng/) (GPLv3, Community-Edition) als kleine VM mit **zwei Netzwerkadaptern** auf — Management plus Mirror-NIC für den gespiegelten UniFi-Switch-Verkehr:
 
 - **net0 – Management:** Web-UI im Browser (`http://<VM-IP>:3000`), DHCP oder statisch
-- **net1 – Mirror:** eine eigene Bridge (`vmbr-spiegel`) **ohne IP** – hier kommt der gespiegelte Verkehr aus deinem UniFi-Switch an
+- **net1 – Mirror:** im 2-NIC-Modus eine eigene Bridge (`vmbr-spiegel`) **ohne IP**, im 1-NIC-Modus (`--single-nic`) an der Management-Bridge – hier kommt der gespiegelte Verkehr aus deinem UniFi-Switch an
 
 ntopng analysiert dann den Traffic deines **gesamten LANs** (DPI): Top-Talker, Apps/Kategorien, neue Geräte, aktive Verbindungen, Geografie/ASN der Gegenstellen, Alerts – mit Historie (RRD-Zeitreihen + redis-Prefs überleben Neustarts). Das ist die tiefere Sicht, die UniFis Dashboard (nur Summen pro Gerät/App) nicht liefert.
 
@@ -21,20 +21,32 @@ UniFi-Switch ───────────┤
 ## Voraussetzungen
 
 - Proxmox VE (Host-Zugriff als `root`)
+- **Storage mit ~32 GB freier Kapazität** (Default `local-lvm`, per `--storage` wählbar; Thin-Pools sind ok — PVE warnt dann ggf. vor Overcommit, das ist kein Fehler)
 - **Zweite physische NIC** im Proxmox-Host (für das Mirror-Kabel) — der Installer nimmt sie per `--mirror-port <nic>` in die Mirror-Bridge auf. **Oder nur eine NIC:** dann mit `--single-nic` installieren (siehe unten) — die Mirror-NIC der VM hängt dann an der Management-Bridge und der UniFi-Mirror-Zielport ist der Switch-Port, an dem der Host selbst hängt. Kein Kabelumbau nötig.
 - UniFi-Switch mit **Port-Mirroring**-Support (die meisten USW-Modelle) und ein freier Switch-Port als Mirror-Ziel (im Single-NIC-Modus: der Uplink-Port des Proxmox-Hosts selbst)
 
 ## Installation
 
-Auf dem **Proxmox-Host als root** ausführen:
+**Schritt 0 — Befehl nach NIC-Anzahl wählen** (auf dem **Proxmox-Host als root** ausführen):
 
 ```bash
-bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/UnifiLAN-LensServer/main/install/ntopng.sh)" -- --mirror-port enp3s0f1
+ls /sys/class/net   # echte NICs sehen aus wie enp1s0 / enp3s0f1 – alles mit vmbr*/veth*/tap*/wlp* ignorieren
 ```
 
-( `<nic>` = die zweite NIC des Hosts, an der später das Mirror-Kabel endet. Namen physischer NICs: `ls /sys/class/net` filtern auf echte Hardware (kein `vmbr*`/`veth*`/`tap*`/`wlp*`), z. B. `enp3s0f1`.)
+| Physische NICs im Host | Befehl |
+|---|---|
+| **2 oder mehr** | Variante A unten (`--mirror-port <name-der-zweiten-nic>`) |
+| **genau 1** | Variante B unten (`--single-nic`) — kein Befehl mit erfundenen NIC-Namen nötig |
 
-**Nur eine physische NIC im Host?** Dann stattdessen:
+#### Variante A: Host mit 2+ physischen NICs
+
+`<name-der-zweiten-nic>` durch den echten Namen der zweiten NIC ersetzen (an der später das Mirror-Kabel endet) — **nicht** einen Beispielnamen aus einer Doku kopieren:
+
+```bash
+bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/UnifiLAN-LensServer/main/install/ntopng.sh)" -- --mirror-port <name-der-zweiten-nic>
+```
+
+#### Variante B: Host mit genau einer physischen NIC
 
 ```bash
 bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/UnifiLAN-LensServer/main/install/ntopng.sh)" -- --single-nic
@@ -44,7 +56,9 @@ Im Single-NIC-Modus hängt die Mirror-NIC der VM an der Management-Bridge (`vmbr
 
 Übrigens: Wer trotzdem mit einem falschen `--mirror-port <nic>` startet, wird auf einem Host mit nur einer physischen NIC **automatisch** in den Single-NIC-Modus geschaltet (mit Warnung) statt abzubrechen.
 
-Der Installer legt vollautomatisch an: Debian-12-Cloud-Image (SHA-512-geprüft) → VM (2 vCPU, 4096 MB, 32 GB, `onboot`) → Mirror-Bridge `vmbr-spiegel` inkl. Eintrag in `/etc/network/interfaces` → in der VM ntopng aus dem offiziellen ntop-Stable-Repo + redis, Mirror-NIC **per MAC erkannt** und promiscuous geschaltet, Management-CIDR als lokale Netze übernommen.
+Der Installer legt vollautomatisch an: Preflight (Storage/Bridge/NICs/ID) → Debian-12-Cloud-Image (SHA-512-geprüft) → VM (2 vCPU, 4096 MB, 32 GB, `onboot`) → im 2-NIC-Modus Mirror-Bridge `vmbr-spiegel` inkl. Eintrag in `/etc/network/interfaces` (im 1-NIC-Modus hängt net1 an `vmbr0`, keine neue Bridge) → in der VM ntopng aus dem offiziellen ntop-Stable-Repo + redis, Mirror-NIC **per MAC erkannt** und promiscuous geschaltet, Management-CIDR als lokale Netze übernommen.
+
+**Existiert die VM schon** (z. B. aus einem abgebrochenen Lauf)? Ohne Zusatz meldet der Installer das sauber. `--force` löscht sie inkl. Daten und legt sie neu an; `--update` aktualisiert in-place (und benennt eine VM mit dem alten Namen `ntopng` automatisch in `UnifLAN-LENS` um).
 
 Danach:
 
@@ -98,7 +112,7 @@ Hinweise:
 Beispiel mit statischer IP und weiteren LANs:
 
 ```bash
-bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/UnifiLAN-LensServer/main/install/ntopng.sh)" -- --mirror-port enp3s0f1 --ip 192.168.1.60/24 --gateway 192.168.1.1 --local-nets "10.0.0.0/16,172.16.0.0/12"
+bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/UnifiLAN-LensServer/main/install/ntopng.sh)" -- --mirror-port <name-der-zweiten-nic> --ip 192.168.1.60/24 --gateway 192.168.1.1 --local-nets "10.0.0.0/16,172.16.0.0/12"
 ```
 
 ## Betrieb
@@ -120,7 +134,11 @@ In der UI lohnen sich v. a.: **Hosts** (Top-Talker), **Flows** (aktive Verbindun
 
 | Symptom | Prüfen |
 |---|---|
-| UI leer / 0 Pakete auf der Mirror-NIC | UniFi-Mirror-Regel aktiv? Richtung RX+TX? Kabel Switch-Zielport → Host-NIC2 gesteckt? NIC in `vmbr-spiegel`? Im Gast: `cat /etc/ntopng/mirror-iface.name`, `ip -s link show dev <iface>`, Test: `tcpdump -i <iface> -c 20` (in der VM-Console) |
+| UI leer / 0 Pakete auf der Mirror-NIC | UniFi-Mirror-Regel aktiv? Richtung RX+TX? 2-NIC-Modus: Kabel Switch-Zielport → Host-NIC2 gesteckt, NIC in `vmbr-spiegel`? Single-NIC-Modus: Ziel-Port ist der Uplink-Port des Hosts selbst. Im Gast: `cat /etc/ntopng/mirror-iface.name`, `ip -s link show dev <iface>`, Test: `tcpdump -i <iface> -c 20` (in der VM-Console) |
+| Installation startet nicht mit „VM existiert bereits“ | Aus einem abgebrochenen Lauf blieb eine `UnifLAN-LENS`/`ntopng`-VM zurück: `--update` für In-Place, `--force` für Neuaufbau (löscht die VM!) |
+| „Storage 'local-lvm' existiert auf diesem Host nicht“ | `pvesm status` zeigt die echten Storage-Namen → mit `--storage <name>` neu starten. Der Installer bricht dafür *vor* der VM-Erstellung ab und listet die vorhandenen Storages |
+| `qm start` meckert über `storage 'local' does not support content-type 'images'` | Alte Script-Version: aktualisieren (Raw-URL lädt immer `main`). Neu liegt das Cloudinit-Laufwerk auf dem Disk-Storage. Alternativ im `local`-Storage den Content-Typ `images` aktivieren |
+| Installer meldet „Unbekannte Option: --“ / Versionsfehler bei `qm create` | Alte, gecachte Script-Version ausgeführt → aktuellen Einzeiler aus dieser README erneut ausführen (der `--`-Separator und aktuelle `qm`-Formate werden unterstützt) |
 | `--status` zeigt Paketzähler > 0, aber UI zeigt keine Hosts | kurz warten (DNS/DPI braucht ein paar Sekunden); Interface in der UI ist die Mirror-NIC (`-i=` in `/etc/ntopng/ntopng.conf.d/10-mirror.conf`) |
 | Alle Hosts gelten als „remote“ | Management-CIDR wurde nicht übernommen → unter Settings → Interfaces → Local networks die LAN-CIDRs eintragen |
 | Mirror-NIC heißt falsch (nach Hardwaretausch in der VM) | Interface wird per MAC erkannt; bei geänderter Mirror-MAC in `qm config <id>` einfach `--update` laufen lassen |
@@ -140,6 +158,6 @@ In der UI lohnen sich v. a.: **Hosts** (Top-Talker), **Flows** (aktive Verbindun
 
 ## Testergebnis / Stand
 
-Mock-Harness (kein Proxmox-Host nötig): **13 Cases / 86 Assertions grün**, ShellCheck sauber. Live-Lauf auf einem echten Proxmox-Host mit UniFi-Switch steht noch aus.
+Mock-Harness (kein Proxmox-Host nötig): **19 Cases / 122 Assertions grün**, ShellCheck sauber. Live-Läufe auf einem echten Proxmox-Host (PVE mit aktuellen `qm`-Schemaformen, nur eine physische NIC) haben mehrere Host-Kompatibilitäts-Fixes ergeben (Argument-Parsing, Single-NIC-Modus, Storage-Preflight, Import-Parsing, Cloudinit-Storage, VM-Name) — der Host-Teil bis zum VM-Start ist live verifiziert; In-VM-Installation + UniFi-Mirror-Live-Betrieb stehen noch als letzter Live-Schritt aus.
 
 Upstream: [ntopng](https://github.com/ntop/ntopng) (GPLv3) · Paketquelle: offizielles ntop-Stable-APT-Repo (`packages.ntop.org/apt-stable`).
