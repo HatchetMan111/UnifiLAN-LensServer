@@ -113,6 +113,10 @@ case "$cmd" in
             exit 255
         fi
         log_call "guest exec $id $*"
+        if [[ "$*" == "hostname -I" && "${HARNESS_GUEST_NOAGENT:-0}" == "1" ]]; then
+            echo "mock-qm: guest agent not running (HARNESS_GUEST_NOAGENT=1)" >&2
+            exit 255
+        fi
         if [[ "$*" == "hostname -I" ]]; then
             printf '{"exitcode":0,"out-data":"%s\\n"}\n' "$(vm_field "$f" 3)"
         else

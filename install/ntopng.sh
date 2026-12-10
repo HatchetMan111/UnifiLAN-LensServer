@@ -110,6 +110,12 @@ on_error() {
         info "VM $VM_ID wurde NICHT gelöscht – Inspektion: PVE-GUI → VM $VM_ID → Console (oder qm terminal $VM_ID)"
         info "Aufräumen: qm stop $VM_ID && qm destroy $VM_ID --purge"
     fi
+    if [[ -n "${VM_ROOT_PASSWORD:-}" ]]; then
+        info "VM-Root-Passwort (Console-Login, falls VM existiert): $VM_ROOT_PASSWORD"
+    fi
+    if [[ -n "${MGMT_MAC:-}" ]]; then
+        info "Management-MAC der VM: $MGMT_MAC (im DHCP-Server nach der Lease-IP suchen)"
+    fi
     info "Vollständiges Log: $LOG_FILE"
     info "Neu ausführen mit vollem bash -x-Trace (exakter Befehl):"
     echo "    ${ONE_LINER} --debug"
@@ -160,10 +166,19 @@ get_vm_ip() {
     # LITERALES Escape in der Ausgabe und muss entfernt werden (sonst landet
     # es in der Summary-URL); || true INNERHALB der Substitution (Grube:
     # pipefail + qm-Fehler würde die Substitution töten).
-    local out=""
+    # Fallback ohne Guest-Agent: Die Management-MAC ist bekannt – wer im
+    # LAN per DHCP eine IP bekam, taucht in der Neighbor-Tabelle der Bridge
+    # auf. Das rettet den Erststart, falls der Agent im Image (noch) nicht
+    # läuft (Live-Fund ProxSmartHome: nach 120 s keine Agent-Antwort).
+    local out="" mac=""
     out=$(qm guest exec "$1" -- hostname -I 2>/dev/null \
         | sed -n 's/.*"out-data":"\([^"]*\)".*/\1/p' \
         | sed 's/\\n.*//' | awk '{print $1}' || true)
+    if [[ -z "$out" && -n "${MGMT_MAC:-}" ]]; then
+        mac=$(printf '%s' "$MGMT_MAC" | tr '[:upper:]' '[:lower:]')
+        out=$(ip neigh show dev "$VM_BRIDGE" 2>/dev/null \
+            | awk -v m="$mac" '{for(i=1;i<=NF;i++) if(tolower($i)==m){print $1; exit}}' || true)
+    fi
     echo "$out"
 }
 
@@ -203,10 +218,14 @@ wait_for_vm_agent() {
         fi
         tries=$((tries + 1))
         if [[ $tries -ge 120 ]]; then
-            err "VM hat nach 120 s keine IP über den Guest-Agent geliefert."
+            err "VM hat nach 240 s keine IP über den Guest-Agent geliefert."
             info "Prüfe: qm guest exec $id -- hostname -I   (Agent installiert?)"
-            info "und DHCP am Bridge-Interface ($VM_BRIDGE)"
+            info "und DHCP am Bridge-Interface ($VM_BRIDGE) – MAC der VM: ${MGMT_MAC:-unbekannt}"
+            info "Console-Check: qm terminal $id → cloud-init status / ip a / systemctl status qemu-guest-agent"
             return 1
+        fi
+        if [[ $((tries % 30)) -eq 0 ]]; then
+            info "… noch keine IP nach ~$((tries * 2)) s (Guest-Agent oder Neighbor-Fallback, MAC ${MGMT_MAC:-?})"
         fi
         sleep 2
     done
@@ -875,6 +894,10 @@ do_install() {
     fi
     SSH_KEY="$TMP_DIR/ntopng_vm_key"
     ssh-keygen -t ed25519 -N "" -f "$SSH_KEY" -C "unifilan-lens-installer" >/dev/null
+    # Key persistent ablegen: überlebt Fehlversuche (TMP_DIR wird gelöscht) –
+    # --update/--status späterer Läufe brauchen denselben Key wie cloud-init.
+    cp "$SSH_KEY" "/root/${APP_NAME}-vm.key" 2>/dev/null || true
+    chmod 600 "/root/${APP_NAME}-vm.key" 2>/dev/null || true
     VM_ROOT_PASSWORD=$(openssl rand -base64 12 2>/dev/null || true)
     if [[ -z "$VM_ROOT_PASSWORD" ]]; then
         VM_ROOT_PASSWORD="nt-$(date +%s)"
@@ -1101,6 +1124,11 @@ do_status() {
 parse_args "$@"
 
 TMP_DIR=$(mktemp -d)
+
+# Persistenter VM-Key aus einem früheren Installationslauf (Update/Status)
+if [[ -z "$SSH_KEY" && -f "/root/${APP_NAME}-vm.key" ]]; then
+    SSH_KEY="/root/${APP_NAME}-vm.key"
+fi
 
 if $UNINSTALL; then
     do_uninstall

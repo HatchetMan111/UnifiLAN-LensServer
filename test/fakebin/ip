@@ -37,6 +37,13 @@ if [[ "${args[*]:-}" == *"link show"* ]]; then
     exit 0
 fi
 
+# `ip neigh show dev <bridge>` (Neighbor-Fallback des Installers): simulierter
+# Lease-Eintrag für die deterministische Mock-Management-MAC
+if [[ "${args[*]:-}" == *"neigh"* && -n "${HARNESS_NEIGH_IP:-}" ]]; then
+    echo "${HARNESS_NEIGH_IP} lladdr 02:aa:bb:cc:dd:01 REACHABLE"
+    exit 0
+fi
+
 # alles andere (`link set ... promisc on`, `addr show`, `route show`):
 # Gast-Logik braucht echte Ausgaben – die liefert der echte Namespace-
 # Zustand (lo + eth0 der Sandbox). Wir delegieren ans echte /usr/bin/ip,

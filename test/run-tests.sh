@@ -347,6 +347,18 @@ case_import_new_format() {
     assert_contains "$s" "scsi0 local-lvm:vm-240-disk-0" "Disk-Ref korrekt als scsi0 übernommen"
 }
 
+case_guest_agent_fallback() {
+    # Live-Fund (ProxSmartHome): Guest-Agent meldet sich nicht (qm guest exec
+    # tot), aber die VM hat per DHCP eine IP – Neighbor-Tabelle per MAC muss
+    # sie finden, sonst hängt der Installer 240 s im Warten.
+    run_installer --single-nic
+    assert_eq "$RC" 0 "Install-Exit-Code 0 (Agent tot, IP per Neighbor)"
+    assert_contains "$OUT" "VM-IP: 10.0.0.99" "IP aus Neighbor-Fallback übernommen"
+    assert_contains "$OUT" "http://10.0.0.99:3000/" "Summary zeigt Fallback-IP"
+    assert_contains "$OUT" "UnifLAN-LENS ist bereit!" "Install läuft trotz totem Agent durch"
+    assert_file /root/ntopng-vm.key "SSH-Key persistent für spätere --update-Läufe gesichert"
+}
+
 case_error_chain() {
     run_installer
     assert_eq "$RC" 9 "qm create-Fehler → Exit-Code 9 durchgereicht"
@@ -354,6 +366,7 @@ case_error_chain() {
     assert_contains "$OUT" "Fehlgeschlagener Befehl: qm create" "on_error: fehlgeschlagener Befehl genannt"
     assert_contains "$OUT" "Letzte Logzeilen" "on_error: Log-Auszug"
     assert_contains "$OUT" "--debug" "on_error: bash -x-Hinweis mit exaktem Befehl"
+    assert_contains "$OUT" "VM-Root-Passwort (Console-Login, falls VM existiert): MockRootPW1234" "on_error: Root-PW für Console-Diagnose"
 }
 
 case_non_root() {
@@ -369,6 +382,7 @@ declare -A PRESETS=(
     [fresh_install]=fresh [id_skip]=occupied240 [mirror_port]=mirrorport
     [single_nic]=fresh [mirror_port_autosingle]=fresh
     [storage_missing]=nostorage [import_fail_output]=fresh [import_new_format]=fresh
+    [guest_agent_fallback]=fresh
     [update_stopped]=existing-stopped [status_running]=status-running
     [status_stopped]=status-stopped [uninstall_yes]=uninstall
     [dup_hostname]=dup [options_custom]=fresh [help]=fresh
@@ -386,6 +400,9 @@ declare -A FAIL_IMPORT=(
 declare -A IMPORT_FORMAT=(
     [import_new_format]=neu
 )
+declare -A GUEST_NOAGENT=(
+    [guest_agent_fallback]=1
+)
 
 run_case() {
     local name="$1"
@@ -399,7 +416,8 @@ run_case() {
         FAKEBIN_PATH="$FAKEBIN" INTERFACES_FILE="$state/interfaces" \
         HARNESS_DNS_MODE="${DNS_MODES[$name]:-ok}" HARNESS_FAIL_CREATE="${FAIL_CREATE[$name]:-0}" \
         HARNESS_FAIL_IMPORT="${FAIL_IMPORT[$name]:-0}" \
-        HARNESS_IMPORT_FORMAT="${IMPORT_FORMAT[$name]:-alt}"
+        HARNESS_IMPORT_FORMAT="${IMPORT_FORMAT[$name]:-alt}" \
+        HARNESS_GUEST_NOAGENT="${GUEST_NOAGENT[$name]:-0}" HARNESS_NEIGH_IP="10.0.0.99"
 
     if [[ "$name" == "non_root" ]]; then
         # Läuft bewusst ohne unshare (EUID bleibt unprivilegiert)
@@ -437,6 +455,7 @@ CASES=(
     storage_missing
     import_fail_output
     import_new_format
+    guest_agent_fallback
     update_stopped
     status_running
     status_stopped
