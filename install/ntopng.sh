@@ -836,13 +836,15 @@ do_install() {
     # KEIN --cputype/--cpu: heißt je nach PVE-Version anders (7: cputype,
     # 9: cpu) und ein Sensor-VM braucht kein Host-CPU-Feature – weglassen
     # ist auf jeder Version korrekt (Live-Fund ProxSmartHome: Unknown option).
+    # MAC als virtio=<MAC> (kanonisches PVE-Netzformat wie in `qm config`) –
+    # ein mac=-Property existiert im Schema nicht (Live-Fund Nr. 2).
     header "🚀 Erzeuge VM $VM_ID ($VM_HOSTNAME)"
     qm create "$VM_ID" \
         --name "$VM_HOSTNAME" \
         --cores "$VM_CORES" \
         --memory "$VM_MEMORY" \
-        --net0 "virtio,bridge=${VM_BRIDGE},firewall=0,mac=${MGMT_MAC}" \
-        --net1 "virtio,bridge=${MIRROR_BRIDGE},firewall=0,mac=${MIRROR_MAC}" \
+        --net0 "virtio=${MGMT_MAC},bridge=${VM_BRIDGE},firewall=0" \
+        --net1 "virtio=${MIRROR_MAC},bridge=${MIRROR_BRIDGE},firewall=0" \
         --agent enabled=1 \
         --ostype l26 \
         --vga std \

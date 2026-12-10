@@ -131,8 +131,9 @@ case_fresh_install() {
     assert_contains "$c" "--onboot 1" "onboot=1 (Reboot-sicher)"
     assert_contains "$c" "--agent enabled=1" "Guest-Agent aktiviert"
     assert_not_contains "$c" "cputype" "KEIN --cputype (PVE9 kennt es nicht mehr, CPU-Features unnötig)"
-    assert_contains "$c" "virtio,bridge=vmbr0,firewall=0,mac=02:aa:bb:cc:dd:01" "net0 Management auf vmbr0 mit MAC (6 Oktette)"
-    assert_contains "$c" "virtio,bridge=vmbr-spiegel,firewall=0,mac=02:aa:bb:cc:dd:02" "net1 Mirror auf vmbr-spiegel mit eigener MAC"
+    assert_contains "$c" "virtio=02:aa:bb:cc:dd:01,bridge=vmbr0,firewall=0" "net0 Management auf vmbr0 mit MAC (virtio=<MAC>, 6 Oktette)"
+    assert_contains "$c" "virtio=02:aa:bb:cc:dd:02,bridge=vmbr-spiegel,firewall=0" "net1 Mirror auf vmbr-spiegel mit eigener MAC"
+    assert_not_contains "$c" "mac=" "KEIN mac=-Property (Schema kennt es nicht, Live-Fund ProxSmartHome)"
 
     # cloud-init-Konfiguration: NUR net0 bekommt eine IP (kein ipconfig1!)
     local s
@@ -191,8 +192,8 @@ case_single_nic() {
     assert_contains "$OUT" "Single-NIC-Modus: Mirror-NIC (net1) an Management-Bridge vmbr0" "Single-NIC-Modus angekündigt"
     local c
     c=$(cat "$HARNESS_STATE/qm-create-240.args" 2>/dev/null || echo "")
-    assert_contains "$c" "virtio,bridge=vmbr0,firewall=0,mac=02:aa:bb:cc:dd:01" "Single-NIC: net0 auf vmbr0"
-    assert_contains "$c" "virtio,bridge=vmbr0,firewall=0,mac=02:aa:bb:cc:dd:02" "Single-NIC: net1 ebenfalls auf vmbr0"
+    assert_contains "$c" "virtio=02:aa:bb:cc:dd:01,bridge=vmbr0,firewall=0" "Single-NIC: net0 auf vmbr0"
+    assert_contains "$c" "virtio=02:aa:bb:cc:dd:02,bridge=vmbr0,firewall=0" "Single-NIC: net1 ebenfalls auf vmbr0"
     if grep -q "vmbr-spiegel" "$INTERFACES_FILE" 2>/dev/null; then
         fail "Single-NIC: KEINE vmbr-spiegel-Stanza angelegt"
     else
