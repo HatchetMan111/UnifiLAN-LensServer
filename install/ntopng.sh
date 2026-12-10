@@ -759,6 +759,23 @@ ensure_cloud_image() {
     ok "Cloud-Image geladen + SHA-512 verifiziert"
 }
 
+ensure_storage() {
+    # Preflight VOR jeder Mutation (Live-Fund ProxSmartHome: 'local-lvm' auf
+    # dem Host nicht vorhanden → qm create lief schon, Disk-Import knallte).
+    if ! command -v pvesm >/dev/null 2>&1; then
+        warn "pvesm nicht gefunden – Storage-Prüfung übersprungen."
+        return 0
+    fi
+    local status_out present=""
+    status_out=$(pvesm status 2>/dev/null || true)
+    if [[ -n "$status_out" ]] && printf '%s\n' "$status_out" | awk -v s="$VM_STORAGE" '$1==s {found=1} END {exit !found}'; then
+        ok "Storage '$VM_STORAGE' vorhanden"
+        return 0
+    fi
+    present=$(printf '%s\n' "$status_out" | awk 'NR>1 && NF>=2 {printf "%s(%s) ", $1, $2}')
+    die "Storage '$VM_STORAGE' existiert auf diesem Host nicht.\n  Vorhandene Storages: ${present:-<keine aus pvesm status lesbar>}\n  Mit passendem Storage neu starten, z. B.:  ${ONE_LINER} --storage <name>"
+}
+
 # ── Install ────────────────────────────────────────────────────────────────
 do_install() {
     header "📡 Installiere ntopng (VM, Management + Mirror-NIC, UI auf Port ${PORT})"
@@ -797,6 +814,7 @@ do_install() {
     if ! ip link show dev "$VM_BRIDGE" >/dev/null 2>&1; then
         die "Management-Bridge '$VM_BRIDGE' existiert nicht.\n  Vorhanden: $(ip -o link show 2>/dev/null | awk -F': ' '{print $2}' | grep -E '^vmbr' | tr '\n' ' ')"
     fi
+    ensure_storage
     if $SINGLE_NIC; then
         # Host mit nur einer physischen NIC: net1 hängt wie net0 an der
         # Management-Bridge. Der UniFi-Mirror-Zielport ist dann der Switch-
@@ -853,14 +871,20 @@ do_install() {
     ok "VM $VM_ID angelegt (2 NICs: Management + Mirror)"
 
     # Disk importieren (Grube 5: Referenz aus der Import-Ausgabe nehmen, nicht raten)
-    local imported_ref=""
-    imported_ref=$(qm importdisk "$VM_ID" "$img_file" "$VM_STORAGE" 2>&1 \
-        | grep -oE "unused0:[a-z0-9.-]+:vm-${VM_ID}-disk-[0-9]+" | head -1 || true)
-    if [[ -z "$imported_ref" ]]; then
-        die "Disk-Import fehlgeschlagen – keine unused0-Referenz in der Ausgabe von qm importdisk.\n  Log oben ansehen (Storage '$VM_STORAGE' vorhanden?)."
+    # Ausgabe IMMER sichtbar machen – früher wurde sie in der Variablen
+    # geschluckt und der Fehler war unsichtbar (Live-Fund ProxSmartHome).
+    local imported_ref="" import_out="" import_rc=0
+    import_out=$(qm importdisk "$VM_ID" "$img_file" "$VM_STORAGE" 2>&1) || import_rc=$?
+    if [[ -n "$import_out" ]]; then
+        printf '%s\n' "$import_out" | tail -n 5 | sed 's/^/    qm-importdisk│ /'
+    fi
+    imported_ref=$(printf '%s' "$import_out" \
+        | grep -oE "unused[0-9]+:[A-Za-z0-9._-]+:vm-${VM_ID}-disk-[0-9]+" | head -1 || true)
+    if [[ $import_rc -ne 0 || -z "$imported_ref" ]]; then
+        die "Disk-Import fehlgeschlagen (qm-Exit-Code ${import_rc}).\n  Storage '$VM_STORAGE' vorhanden und beschreibbar? Genug freier Platz?\n  qm-Ausgabe (letzte Zeilen):\n$(printf '%s\n' "$import_out" | tail -n 5 | sed 's/^/    /')"
     fi
     qm set "$VM_ID" --scsihw virtio-scsi-pci \
-        --scsi0 "${imported_ref#unused0:},discard=on,iothread=1"
+        --scsi0 "${imported_ref#unused*:},discard=on,iothread=1"
     qm disk resize "$VM_ID" scsi0 "${VM_DISK}G"
 
     # cloud-init NUR für net0 (ipconfig0); net1 bleibt bewusst ohne ipconfig,

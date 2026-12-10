@@ -72,8 +72,15 @@ seed_preset() {
     mkdir -p "$HARNESS_STATE/vms" "$HARNESS_STATE/systemd" "$HARNESS_STATE/ip-links"
     # Management-Bridge existiert auf dem "Host" immer
     touch "$HARNESS_STATE/ip-links/vmbr0"
+    # Storages: Default local-lvm + local (Preset nostorage: nur local)
+    if [[ "$preset" == "nostorage" ]]; then
+        printf 'local dir\n' > "$HARNESS_STATE/storages"
+    else
+        printf 'local-lvm lvmthin\nlocal dir\n' > "$HARNESS_STATE/storages"
+    fi
     case "$preset" in
         fresh) ;;
+        nostorage) ;;
         mirrorport)
             touch "$HARNESS_STATE/ip-links/enp9s0f0"
             ;;
@@ -297,6 +304,30 @@ case_dashdash_install() {
     assert_file_contains "$INTERFACES_FILE" "bridge-ports enp9s0f0" "Mirror-Port nach '--' korrekt übernommen"
 }
 
+case_storage_missing() {
+    # Live-Fund (ProxSmartHome): Default-Storage local-lvm existiert nicht.
+    # Preflight muss VOR der VM-Erstellung abbrechen und Alternativen zeigen.
+    run_installer --single-nic
+    assert_eq "$RC" 1 "fehlender Storage → Exit 1"
+    assert_contains "$OUT" "Storage 'local-lvm' existiert auf diesem Host nicht" "Preflight-Meldung nennt den Storage"
+    assert_contains "$OUT" "local(dir)" "vorhandene Storages werden gelistet"
+    if [[ -e "$HARNESS_STATE/qm-create-240.args" ]]; then
+        fail "keine VM angelegt (Preflight vor qm create)"
+    else
+        ok "keine VM angelegt (Preflight vor qm create)"
+    fi
+}
+
+case_import_fail_output() {
+    # qm importdisk scheitert → die qm-Fehlermeldung MUSS sichtbar sein
+    # (früher wurde sie in der Variablen geschluckt, Live-Fund).
+    run_installer --single-nic
+    assert_eq "$RC" 1 "Import-Fehler → Exit 1"
+    assert_contains "$OUT" "Disk-Import fehlgeschlagen (qm-Exit-Code 9)" "Fehlermeldung mit qm-Exit-Code"
+    assert_contains "$OUT" "mock-qm-importdisk-FEHLER" "qm-Ausgabe wird mitgedruckt statt geschluckt"
+    assert_contains "$OUT" "qm-importdisk│" "Import-Ausgabe als Block sichtbar"
+}
+
 case_error_chain() {
     run_installer
     assert_eq "$RC" 9 "qm create-Fehler → Exit-Code 9 durchgereicht"
@@ -318,6 +349,7 @@ case_non_root() {
 declare -A PRESETS=(
     [fresh_install]=fresh [id_skip]=occupied240 [mirror_port]=mirrorport
     [single_nic]=fresh [mirror_port_missing]=fresh
+    [storage_missing]=nostorage [import_fail_output]=fresh
     [update_stopped]=existing-stopped [status_running]=status-running
     [status_stopped]=status-stopped [uninstall_yes]=uninstall
     [dup_hostname]=dup [options_custom]=fresh [help]=fresh
@@ -328,6 +360,9 @@ declare -A DNS_MODES=(
 )
 declare -A FAIL_CREATE=(
     [error_chain]=1
+)
+declare -A FAIL_IMPORT=(
+    [import_fail_output]=1
 )
 
 run_case() {
@@ -340,7 +375,8 @@ run_case() {
     : > "$RESULTS_FILE"
     export HARNESS_STATE="$state" HARNESS_ASSETS="$ASSETS" RESULTS_FILE \
         FAKEBIN_PATH="$FAKEBIN" INTERFACES_FILE="$state/interfaces" \
-        HARNESS_DNS_MODE="${DNS_MODES[$name]:-ok}" HARNESS_FAIL_CREATE="${FAIL_CREATE[$name]:-0}"
+        HARNESS_DNS_MODE="${DNS_MODES[$name]:-ok}" HARNESS_FAIL_CREATE="${FAIL_CREATE[$name]:-0}" \
+        HARNESS_FAIL_IMPORT="${FAIL_IMPORT[$name]:-0}"
 
     if [[ "$name" == "non_root" ]]; then
         # Läuft bewusst ohne unshare (EUID bleibt unprivilegiert)
@@ -375,6 +411,8 @@ CASES=(
     mirror_port
     single_nic
     mirror_port_missing
+    storage_missing
+    import_fail_output
     update_stopped
     status_running
     status_stopped

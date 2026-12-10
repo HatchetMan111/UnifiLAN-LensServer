@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Mock: pvesm – `status` aus $HARNESS_STATE/storages ("name typ" pro Zeile).
+set -uo pipefail
+
+STATE="${HARNESS_STATE:?HARNESS_STATE fehlt}"
+mkdir -p "$STATE"
+
+case "${1:-}" in
+    status)
+        echo "Name             Type     Status           Total      Used       Available        %"
+        if [[ -f "$STATE/storages" ]]; then
+            while read -r sname stype; do
+                [[ -n "${sname:-}" ]] || continue
+                printf '%s %s active 100000 1000 99000 1.00%%\n' "$sname" "$stype"
+            done < "$STATE/storages"
+        fi
+        ;;
+    *)
+        echo "mock-pvesm: unbekannter Befehl: ${1:-}" >&2
+        exit 64
+        ;;
+esac
+exit 0
