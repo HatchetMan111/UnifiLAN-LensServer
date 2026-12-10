@@ -903,8 +903,12 @@ do_install() {
     # cloud-init NUR für net0 (ipconfig0); net1 bleibt bewusst ohne ipconfig,
     # damit der Gast dort keine IP konfiguriert (reine Spiegel-Senke).
     # Boot-Reihenfolge GEQUOTET mit Semikolon (Grube 5).
+    # Cloudinit-Laufwerk auf DENSELBEN Storage wie die Disk (nicht hart
+    # 'local'): 'local' hat auf vielen Hosts kein images-Content aktiviert →
+    # qm start scheitert an der ISO-Regenerierung (Live-Fund ProxSmartHome).
+    # Der Disk-Storage kann images garantiert (Import oben lief durch).
     qm set "$VM_ID" \
-        --ide2 "local:cloudinit" \
+        --ide2 "${VM_STORAGE}:cloudinit" \
         --boot "order=scsi0;ide2" \
         --ciuser root \
         --cipassword "$VM_ROOT_PASSWORD" \

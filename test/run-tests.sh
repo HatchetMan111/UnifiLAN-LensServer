@@ -145,7 +145,7 @@ case_fresh_install() {
     # cloud-init-Konfiguration: NUR net0 bekommt eine IP (kein ipconfig1!)
     local s
     s=$(cat "$HARNESS_STATE/qm-set-240.args" 2>/dev/null || echo "")
-    assert_contains "$s" "--ide2 local:cloudinit" "cloud-init-Drive"
+    assert_contains "$s" "--ide2 local-lvm:cloudinit" "cloud-init-Drive auf VM-Storage (nicht hart local)"
     assert_contains "$s" "order=scsi0;ide2" "Boot-Reihenfolge gequotet mit Semikolon (Grube 5)"
     assert_contains "$s" "--ciuser root" "root per cloud-init"
     assert_contains "$s" "--sshkeys" "Installer-SSH-Key an cloud-init"
