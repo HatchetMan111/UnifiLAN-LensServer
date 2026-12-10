@@ -328,6 +328,19 @@ case_import_fail_output() {
     assert_contains "$OUT" "qm-importdisk│" "Import-Ausgabe als Block sichtbar"
 }
 
+case_import_new_format() {
+    # Live-Fund (ProxSmartHome, PVE9): Import erfolgreich, aber Ausgabe
+    # "unused0: successfully imported disk 'local-lvm:vm-240-disk-0'" –
+    # Slot + Ref getrennt parsen, Disk als scsi0 übernehmen.
+    run_installer --single-nic
+    assert_eq "$RC" 0 "Install-Exit-Code 0 (neues Import-Format)"
+    assert_contains "$OUT" "successfully imported disk 'local-lvm:vm-240-disk-0'" "neues Format in Ausgabe sichtbar"
+    assert_contains "$OUT" "ntopng ist bereit!" "Install läuft mit neuem Format durch"
+    local s
+    s=$(cat "$HARNESS_STATE/qm-set-240.args" 2>/dev/null || echo "")
+    assert_contains "$s" "scsi0 local-lvm:vm-240-disk-0" "Disk-Ref korrekt als scsi0 übernommen"
+}
+
 case_error_chain() {
     run_installer
     assert_eq "$RC" 9 "qm create-Fehler → Exit-Code 9 durchgereicht"
@@ -349,7 +362,7 @@ case_non_root() {
 declare -A PRESETS=(
     [fresh_install]=fresh [id_skip]=occupied240 [mirror_port]=mirrorport
     [single_nic]=fresh [mirror_port_missing]=fresh
-    [storage_missing]=nostorage [import_fail_output]=fresh
+    [storage_missing]=nostorage [import_fail_output]=fresh [import_new_format]=fresh
     [update_stopped]=existing-stopped [status_running]=status-running
     [status_stopped]=status-stopped [uninstall_yes]=uninstall
     [dup_hostname]=dup [options_custom]=fresh [help]=fresh
@@ -364,6 +377,9 @@ declare -A FAIL_CREATE=(
 declare -A FAIL_IMPORT=(
     [import_fail_output]=1
 )
+declare -A IMPORT_FORMAT=(
+    [import_new_format]=neu
+)
 
 run_case() {
     local name="$1"
@@ -376,7 +392,8 @@ run_case() {
     export HARNESS_STATE="$state" HARNESS_ASSETS="$ASSETS" RESULTS_FILE \
         FAKEBIN_PATH="$FAKEBIN" INTERFACES_FILE="$state/interfaces" \
         HARNESS_DNS_MODE="${DNS_MODES[$name]:-ok}" HARNESS_FAIL_CREATE="${FAIL_CREATE[$name]:-0}" \
-        HARNESS_FAIL_IMPORT="${FAIL_IMPORT[$name]:-0}"
+        HARNESS_FAIL_IMPORT="${FAIL_IMPORT[$name]:-0}" \
+        HARNESS_IMPORT_FORMAT="${IMPORT_FORMAT[$name]:-alt}"
 
     if [[ "$name" == "non_root" ]]; then
         # Läuft bewusst ohne unshare (EUID bleibt unprivilegiert)
@@ -413,6 +430,7 @@ CASES=(
     mirror_port_missing
     storage_missing
     import_fail_output
+    import_new_format
     update_stopped
     status_running
     status_stopped

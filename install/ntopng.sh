@@ -878,9 +878,22 @@ do_install() {
     if [[ -n "$import_out" ]]; then
         printf '%s\n' "$import_out" | tail -n 5 | sed 's/^/    qm-importdisk│ /'
     fi
-    imported_ref=$(printf '%s' "$import_out" \
-        | grep -oE "unused[0-9]+:[A-Za-z0-9._-]+:vm-${VM_ID}-disk-[0-9]+" | head -1 || true)
-    if [[ $import_rc -ne 0 || -z "$imported_ref" ]]; then
+    # Slot und Disk-Referenz GETRENNT parsen – beide Ausgabeformate abdecken:
+    #   alt: "Imported disk as 'unused0:local-lvm:vm-240-disk-1'"
+    #   neu: "unused0: successfully imported disk 'local-lvm:vm-240-disk-0'"
+    # (Live-Fund ProxSmartHome, PVE9: Import war erfolgreich, nur der Regex
+    #  auf die zusammenhängende Form passte nicht mehr.)
+    local disk_ref="" unused_slot=""
+    disk_ref=$(printf '%s' "$import_out" \
+        | grep -oE "[A-Za-z0-9._-]+:vm-${VM_ID}-disk-[0-9]+" | head -1 || true)
+    unused_slot=$(printf '%s' "$import_out" \
+        | grep -oE "unused[0-9]+" | head -1 || true)
+    if [[ -n "$disk_ref" && -n "$unused_slot" ]]; then
+        imported_ref="${unused_slot}:${disk_ref}"
+    elif [[ -n "$disk_ref" ]]; then
+        imported_ref="$disk_ref"
+    fi
+    if [[ $import_rc -ne 0 || -z "$disk_ref" ]]; then
         die "Disk-Import fehlgeschlagen (qm-Exit-Code ${import_rc}).\n  Storage '$VM_STORAGE' vorhanden und beschreibbar? Genug freier Platz?\n  qm-Ausgabe (letzte Zeilen):\n$(printf '%s\n' "$import_out" | tail -n 5 | sed 's/^/    /')"
     fi
     qm set "$VM_ID" --scsihw virtio-scsi-pci \

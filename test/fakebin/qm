@@ -67,7 +67,13 @@ case "$cmd" in
             echo "mock-qm-importdisk-FEHLER: storage exploded (HARNESS_FAIL_IMPORT=1)" >&2
             exit 9
         fi
-        echo "  Imported disk as 'unused0:local-lvm:vm-${id}-disk-1'"
+        if [[ "${HARNESS_IMPORT_FORMAT:-alt}" == "neu" ]]; then
+            # PVE9-Ausgabeform (Live-Fund ProxSmartHome): Slot und Ref getrennt
+            printf 'transferred 3.0 GiB of 3.0 GiB (100.00%%)\n'
+            echo "unused0: successfully imported disk 'local-lvm:vm-${id}-disk-0'"
+        else
+            echo "  Imported disk as 'unused0:local-lvm:vm-${id}-disk-1'"
+        fi
         ;;
     set)
         id="${1:?id fehlt}"; shift
