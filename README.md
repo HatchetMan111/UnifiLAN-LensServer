@@ -42,6 +42,8 @@ bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/UnifiLAN-
 
 Im Single-NIC-Modus hängt die Mirror-NIC der VM an der Management-Bridge (`vmbr0`); die gespiegelten Pakete kommen über die bestehende Uplink-Leitung des Hosts in die Bridge zurück und werden dort an die Monitor-NIC geflutet. Als UniFi-Mirror-Ziel dient dann der Switch-Port, an dem der Proxmox-Host selbst hängt (siehe nächster Abschnitt).
 
+Übrigens: Wer trotzdem mit einem falschen `--mirror-port <nic>` startet, wird auf einem Host mit nur einer physischen NIC **automatisch** in den Single-NIC-Modus geschaltet (mit Warnung) statt abzubrechen.
+
 Der Installer legt vollautomatisch an: Debian-12-Cloud-Image (SHA-512-geprüft) → VM (2 vCPU, 4096 MB, 32 GB, `onboot`) → Mirror-Bridge `vmbr-spiegel` inkl. Eintrag in `/etc/network/interfaces` → in der VM ntopng aus dem offiziellen ntop-Stable-Repo + redis, Mirror-NIC **per MAC erkannt** und promiscuous geschaltet, Management-CIDR als lokale Netze übernommen.
 
 Danach:

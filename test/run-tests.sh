@@ -209,15 +209,18 @@ case_single_nic() {
     assert_contains "$OUT" "Switch-Port, an dem DIESER Proxmox-Host hängt" "Summary: UniFi-Ziel = Host-Port"
 }
 
-case_mirror_port_missing() {
-    # Physische NIC des Hosts existiert nicht (Live-Fund enp3s0f1 auf einem
-    # Host mit nur enp1s0): sauberer Abbruch mit physischen NICs + Hinweis.
+case_mirror_port_autosingle() {
+    # Live-Fund (ProxSmartHome): User kopiert --mirror-port enp3s0f1 (README-
+    # Beispiel), Host hat aber nur enp1s0. Statt Abbruch: Auto-Single-NIC.
+    # Die Sandbox hat mit eno1 genau eine physische NIC (/sys device-Link).
     run_installer --mirror-port enp3s0f1
-    assert_eq "$RC" 1 "fehlender Mirror-Port → Exit 1"
-    assert_contains "$OUT" "Mirror-Port 'enp3s0f1' existiert auf diesem Host nicht" "Fehlermeldung nennt den Port"
-    assert_contains "$OUT" "Physische NICs dieses Hosts:" "nur physische NICs werden gelistet"
-    assert_contains "$OUT" "--single-nic" "Fehlermeldung verweist auf --single-nic-Ausweg"
-    assert_not_contains "$OUT" "veth" "keine virtellen Interfaces in der Liste"
+    assert_eq "$RC" 0 "Auto-Single-NIC → Install läuft durch (kein Abbruch)"
+    assert_contains "$OUT" "Mirror-Port 'enp3s0f1' existiert auf diesem Host nicht" "Warnung nennt den falschen Port"
+    assert_contains "$OUT" "schalte automatisch in den Single-NIC-Modus" "Auto-Umschaltung wird angekündigt"
+    local c
+    c=$(cat "$HARNESS_STATE/qm-create-240.args" 2>/dev/null || echo "")
+    assert_contains "$c" "virtio=02:aa:bb:cc:dd:02,bridge=vmbr0,firewall=0" "Auto-Single: net1 auf Management-Bridge vmbr0"
+    assert_contains "$OUT" "Switch-Port, an dem DIESER Proxmox-Host hängt" "Summary: UniFi-Ziel = Host-Port"
 }
 
 case_update_stopped() {
@@ -364,7 +367,7 @@ case_non_root() {
 # ── NS-Runner (host-seitig) ────────────────────────────────────────────────
 declare -A PRESETS=(
     [fresh_install]=fresh [id_skip]=occupied240 [mirror_port]=mirrorport
-    [single_nic]=fresh [mirror_port_missing]=fresh
+    [single_nic]=fresh [mirror_port_autosingle]=fresh
     [storage_missing]=nostorage [import_fail_output]=fresh [import_new_format]=fresh
     [update_stopped]=existing-stopped [status_running]=status-running
     [status_stopped]=status-stopped [uninstall_yes]=uninstall
@@ -430,7 +433,7 @@ CASES=(
     id_skip
     mirror_port
     single_nic
-    mirror_port_missing
+    mirror_port_autosingle
     storage_missing
     import_fail_output
     import_new_format

@@ -253,15 +253,39 @@ physical_nics() {
     echo "${out# }"
 }
 
+auto_single_nic() {
+    # Host mit genau EINER physischen NIC: statt abzubrechen automatisch in
+    # den Single-NIC-Modus wechseln (mit Warnung). Rückgabe 1 = nicht möglich
+    # (mehrere/keine physischen NICs) → Aufrufer entscheidet (die).
+    local phys=""
+    phys=$(physical_nics)
+    if [[ -z "$phys" || "$phys" == *" "* ]]; then
+        return 1
+    fi
+    warn "$1"
+    warn "Dieser Host hat nur eine physische NIC ($phys) – schalte automatisch in den Single-NIC-Modus (Mirror-NIC an $VM_BRIDGE, UniFi-Ziel = Host-Uplink-Port)."
+    SINGLE_NIC=true
+    MIRROR_PORT=""
+    MIRROR_BRIDGE="$VM_BRIDGE"
+    ok "Single-NIC-Modus: Mirror-NIC (net1) an Management-Bridge $VM_BRIDGE"
+    return 0
+}
+
 ensure_mirror_bridge() {
     header "🌉 Mirror-Bridge $MIRROR_BRIDGE"
     validate_ifname "$MIRROR_BRIDGE" || die "Ungültiger Bridge-Name: $MIRROR_BRIDGE"
     if [[ -n "$MIRROR_PORT" ]]; then
         validate_ifname "$MIRROR_PORT" || die "Ungültiger Port-Name: $MIRROR_PORT"
         if ! ip link show dev "$MIRROR_PORT" >/dev/null 2>&1; then
-            die "Mirror-Port '$MIRROR_PORT' existiert auf diesem Host nicht.\n  Physische NICs dieses Hosts: $(physical_nics)\n  Nur eine physische NIC vorhanden? Dann mit --single-nic installieren:\n    ${ONE_LINER} --single-nic\n  (Mirror-Ziel ist dann der Switch-Port, an dem dieser Host selbst hängt.)"
+            if auto_single_nic "Mirror-Port '$MIRROR_PORT' existiert auf diesem Host nicht."; then
+                return 0
+            fi
+            die "Mirror-Port '$MIRROR_PORT' existiert auf diesem Host nicht.\n  Physische NICs dieses Hosts: $(physical_nics)\n  Mit --mirror-port <name aus der Liste> oder --single-nic neu starten:\n    ${ONE_LINER} --single-nic"
         fi
         if [[ -e "/sys/class/net/${VM_BRIDGE}/brif/${MIRROR_PORT}" ]]; then
+            if auto_single_nic "Mirror-Port '$MIRROR_PORT' ist bereits Member der Management-Bridge $VM_BRIDGE – eine NIC kann nicht in zwei Bridges hängen."; then
+                return 0
+            fi
             die "Mirror-Port '$MIRROR_PORT' ist bereits Member der Management-Bridge $VM_BRIDGE – eine NIC kann nicht in zwei Bridges hängen.\n  Für Single-NIC-Hosts stattdessen:  ${ONE_LINER} --single-nic"
         fi
     fi
