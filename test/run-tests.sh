@@ -130,7 +130,7 @@ case_fresh_install() {
     assert_contains "$c" "--memory 4096" "RAM 4096 MB"
     assert_contains "$c" "--onboot 1" "onboot=1 (Reboot-sicher)"
     assert_contains "$c" "--agent enabled=1" "Guest-Agent aktiviert"
-    assert_contains "$c" "--cputype host" "cputype host"
+    assert_not_contains "$c" "cputype" "KEIN --cputype (PVE9 kennt es nicht mehr, CPU-Features unnötig)"
     assert_contains "$c" "virtio,bridge=vmbr0,firewall=0,mac=02:aa:bb:cc:dd:01" "net0 Management auf vmbr0 mit MAC (6 Oktette)"
     assert_contains "$c" "virtio,bridge=vmbr-spiegel,firewall=0,mac=02:aa:bb:cc:dd:02" "net1 Mirror auf vmbr-spiegel mit eigener MAC"
 

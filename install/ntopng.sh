@@ -833,12 +833,14 @@ do_install() {
     info "Management-MAC: $MGMT_MAC · Mirror-MAC: $MIRROR_MAC"
 
     # VM anlegen – net0 = Management, net1 = Mirror (silent, keine IP)
+    # KEIN --cputype/--cpu: heißt je nach PVE-Version anders (7: cputype,
+    # 9: cpu) und ein Sensor-VM braucht kein Host-CPU-Feature – weglassen
+    # ist auf jeder Version korrekt (Live-Fund ProxSmartHome: Unknown option).
     header "🚀 Erzeuge VM $VM_ID ($VM_HOSTNAME)"
     qm create "$VM_ID" \
         --name "$VM_HOSTNAME" \
         --cores "$VM_CORES" \
         --memory "$VM_MEMORY" \
-        --cputype host \
         --net0 "virtio,bridge=${VM_BRIDGE},firewall=0,mac=${MGMT_MAC}" \
         --net1 "virtio,bridge=${MIRROR_BRIDGE},firewall=0,mac=${MIRROR_MAC}" \
         --agent enabled=1 \
