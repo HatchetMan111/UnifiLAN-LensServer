@@ -255,6 +255,17 @@ case_zero_fallback() {
     assert_contains "$OUT" "Status ntopng" "Option wurde als --status erkannt"
 }
 
+case_dashdash_install() {
+    # Live-Fund (ProxSmartHome): bash -c "$(...)" -- --mirror-port <nic> –
+    # hier ist $0 exakt "--" und darf NICHT als "Unbekannte Option" sterben.
+    OUT=$(INTERFACES_FILE="$INTERFACES_FILE" bash -c "$(cat "$INSTALLER")" -- --mirror-port enp9s0f0 < /dev/null 2>&1)
+    RC=$?
+    assert_eq "$RC" 0 "Exit-Code 0 (\$0='--' + --mirror-port)"
+    assert_not_contains "$OUT" "Unbekannte Option" "kein Parse-Abbruch an '--'"
+    assert_contains "$OUT" "ntopng ist bereit!" "Install läuft mit '--'-Aufrufform durch"
+    assert_file_contains "$INTERFACES_FILE" "bridge-ports enp9s0f0" "Mirror-Port nach '--' korrekt übernommen"
+}
+
 case_error_chain() {
     run_installer
     assert_eq "$RC" 9 "qm create-Fehler → Exit-Code 9 durchgereicht"
@@ -278,7 +289,7 @@ declare -A PRESETS=(
     [update_stopped]=existing-stopped [status_running]=status-running
     [status_stopped]=status-stopped [uninstall_yes]=uninstall
     [dup_hostname]=dup [options_custom]=fresh [help]=fresh
-    [zero_fallback]=status-running [error_chain]=fresh
+    [zero_fallback]=status-running [dashdash_install]=mirrorport [error_chain]=fresh
 )
 declare -A DNS_MODES=(
     [fresh_install]=ok
@@ -338,6 +349,7 @@ CASES=(
     options_custom
     help
     zero_fallback
+    dashdash_install
     error_chain
     non_root
 )

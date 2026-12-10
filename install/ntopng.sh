@@ -336,7 +336,9 @@ wait_for_ssh() {
 # ── Argumente parsen ───────────────────────────────────────────────────────
 parse_args() {
     # Grube (bash -c): erstes Argument nach dem Script-String landet in $0 –
-    # Optionen dennoch erkennen ($0-Fallback).
+    # Optionen dennoch erkennen ($0-Fallback). ACHTUNG Live-Fund: bei der
+    # üblichen Aufrufform `bash -c "..." -- --option wert` ist $0 exakt "--"
+    # und muss wie ein Separator übersprungen werden (nicht als Option werten).
     local args=("$@")
     if [[ "$0" == -* ]]; then
         args=("$0" "$@")
@@ -344,6 +346,7 @@ parse_args() {
     local i=0
     while [[ $i -lt ${#args[@]} ]]; do
         case "${args[$i]}" in
+            --)              i=$((i+1)) ;;
             --id)            VM_ID="${args[$((i+1))]:-}"; i=$((i+2)) ;;
             --hostname)      VM_HOSTNAME="${args[$((i+1))]:-}"; i=$((i+2)) ;;
             --storage)       VM_STORAGE="${args[$((i+1))]:-}"; i=$((i+2)) ;;
