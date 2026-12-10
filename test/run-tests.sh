@@ -370,6 +370,18 @@ case_guest_ipv6_first() {
     assert_contains "$OUT" "http://10.0.0.42:3000/" "Summary zeigt IPv4-URL"
 }
 
+case_guest_fe80_only() {
+    # Live-Fund: VM hat NUR fe80 (kein DHCPv4, Neighbor leer) – Installer
+    # akzeptiert Link-Local nach ~30 s und geht per SSH mit Zone-ID rein;
+    # das In-VM-Setup fordert DHCP nach. WAIT_SLEEP_SEC=0 hält den Case kurz.
+    export WAIT_SLEEP_SEC=0
+    run_installer --single-nic
+    assert_eq "$RC" 0 "Install-Exit-Code 0 (nur Link-Local)"
+    assert_contains "$OUT" "Nur IPv6-Link-Local" "fe80-Akzeptanz mit Warnung"
+    assert_contains "$OUT" "VM-IP (Link-Local): fe80::" "Link-Local als VM-IP übernommen"
+    assert_contains "$OUT" "UnifLAN-LENS ist bereit!" "Install läuft über fe80-SSH durch"
+}
+
 case_error_chain() {
     run_installer
     assert_eq "$RC" 9 "qm create-Fehler → Exit-Code 9 durchgereicht"
@@ -393,7 +405,7 @@ declare -A PRESETS=(
     [fresh_install]=fresh [id_skip]=occupied240 [mirror_port]=mirrorport
     [single_nic]=fresh [mirror_port_autosingle]=fresh
     [storage_missing]=nostorage [import_fail_output]=fresh [import_new_format]=fresh
-    [guest_agent_fallback]=fresh [guest_ipv6_first]=fresh
+    [guest_agent_fallback]=fresh [guest_ipv6_first]=fresh [guest_fe80_only]=fresh
     [update_stopped]=existing-stopped [status_running]=status-running
     [status_stopped]=status-stopped [uninstall_yes]=uninstall
     [dup_hostname]=dup [options_custom]=fresh [help]=fresh
@@ -417,6 +429,12 @@ declare -A GUEST_NOAGENT=(
 declare -A GUEST_V6FIRST=(
     [guest_ipv6_first]=1
 )
+declare -A GUEST_V6ONLY=(
+    [guest_fe80_only]=1
+)
+declare -A NEIGH_IP=(
+    [guest_fe80_only]=""
+)
 
 run_case() {
     local name="$1"
@@ -431,8 +449,8 @@ run_case() {
         HARNESS_DNS_MODE="${DNS_MODES[$name]:-ok}" HARNESS_FAIL_CREATE="${FAIL_CREATE[$name]:-0}" \
         HARNESS_FAIL_IMPORT="${FAIL_IMPORT[$name]:-0}" \
         HARNESS_IMPORT_FORMAT="${IMPORT_FORMAT[$name]:-alt}" \
-        HARNESS_GUEST_NOAGENT="${GUEST_NOAGENT[$name]:-0}" HARNESS_NEIGH_IP="10.0.0.99" \
-        HARNESS_GUEST_V6FIRST="${GUEST_V6FIRST[$name]:-0}"
+        HARNESS_GUEST_NOAGENT="${GUEST_NOAGENT[$name]:-0}" HARNESS_NEIGH_IP="${NEIGH_IP[$name]-10.0.0.99}" \
+        HARNESS_GUEST_V6FIRST="${GUEST_V6FIRST[$name]:-0}" HARNESS_GUEST_V6ONLY="${GUEST_V6ONLY[$name]:-0}"
 
     if [[ "$name" == "non_root" ]]; then
         # Läuft bewusst ohne unshare (EUID bleibt unprivilegiert)
@@ -472,6 +490,7 @@ CASES=(
     import_new_format
     guest_agent_fallback
     guest_ipv6_first
+    guest_fe80_only
     update_stopped
     status_running
     status_stopped

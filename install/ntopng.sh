@@ -170,32 +170,48 @@ get_vm_ip() {
     # LAN per DHCP eine IP bekam, taucht in der Neighbor-Tabelle der Bridge
     # auf. Das rettet den Erststart, falls der Agent im Image (noch) nicht
     # läuft (Live-Fund ProxSmartHome: nach 120 s keine Agent-Antwort).
-    # Nur IPv4adressen akzeptieren: `hostname -I` liefert zuerst die
-    # IPv6-Link-Local-Adresse (fe80::…, aus der MAC gebildet) – die ist für
-    # SSH ohne Zone-ID unbrauchbar und erscheint, BEVOR DHCPv4 durch ist
-    # (Live-Fund ProxSmartHome): erste IPv4 wählen, sonst weiterwarten.
-    local out="" mac=""
-    out=$(qm guest exec "$1" -- hostname -I 2>/dev/null \
+    # IPv4 bevorzugen: `hostname -I` liefert zuerst die IPv6-Link-Local-
+    # Adresse (fe80::…, aus der MAC gebildet), BEVOR DHCPv4 durch ist
+    # (Live-Fund ProxSmartHome). Reihenfolge: IPv4 (Agent) → IPv4 (Neighbor)
+    # → fe80-Link-Local (Agent/Neighbor) als letzte Zuflucht für SSH mit Zone.
+    local out="" mac="" raw=""
+    raw=$(qm guest exec "$1" -- hostname -I 2>/dev/null \
         | sed -n 's/.*"out-data":"\([^"]*\)".*/\1/p' \
-        | sed 's/\\n.*//' \
+        | sed 's/\\n.*//' || true)
+    out=$(printf '%s' "$raw" \
         | awk '{for(i=1;i<=NF;i++) if($i ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/){print $i; exit}}' || true)
     if [[ -z "$out" && -n "${MGMT_MAC:-}" ]]; then
         mac=$(printf '%s' "$MGMT_MAC" | tr '[:upper:]' '[:lower:]')
         out=$(ip neigh show dev "$VM_BRIDGE" 2>/dev/null \
             | awk -v m="$mac" '$1 ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/ {for(i=1;i<=NF;i++) if(tolower($i)==m){print $1; exit}}' || true)
     fi
+    if [[ -z "$out" ]]; then
+        out=$(printf '%s' "$raw" | awk '{print $1}' || true)
+    fi
+    if [[ -z "$out" && -n "${MGMT_MAC:-}" ]]; then
+        out=$(ip neigh show dev "$VM_BRIDGE" 2>/dev/null \
+            | awk -v m="$mac" '{for(i=1;i<=NF;i++) if(tolower($i)==m){print $1; exit}}' || true)
+    fi
     echo "$out"
 }
 
 vm_ssh() {
     # ssh in die VM (Key von cloud-init). Nur aufrufen, wenn VM läuft + IP da.
+    # IPv6-Link-Local braucht eine Zonen-ID (fe80::…%vmbr0).
     local ip="$1" cmd="$2"
+    case "$ip" in
+        fe80:*) ip="${ip}%${VM_BRIDGE}" ;;
+    esac
     ssh "${SSH_OPTS_BASE[@]}" -i "$SSH_KEY" "root@${ip}" "$cmd"
 }
 
 vm_scp() {
-    local ip="$1" src="$2" dst="$3"
-    scp "${SSH_OPTS_BASE[@]}" -i "$SSH_KEY" "$src" "root@${ip}:${dst}"
+    local ip="$1" src="$2" dst="$3" target=""
+    case "$ip" in
+        fe80:*) target="root@[${ip}%25${VM_BRIDGE}]:${dst}" ;;
+        *)      target="root@${ip}:${dst}" ;;
+    esac
+    scp "${SSH_OPTS_BASE[@]}" -i "$SSH_KEY" "$src" "$target"
 }
 
 ensure_vm_running() {
@@ -212,27 +228,43 @@ ensure_vm_running() {
 
 wait_for_vm_agent() {
     # Nach qm start aktiv pollen (DHCP + qemu-guest-agent brauchen 10-60 s) –
-    # nicht blind sleep (Grube 4).
-    local id="$1" tries=0 ip=""
+    # nicht blind sleep (Grube 4). IPv4 sofort akzeptieren; eine reine
+    # Link-Local-Adresse (fe80::) erst nach ~30 s als Notnagel (SSH mit Zone,
+    # das In-VM-Setup fordert dann DHCP nach – Live-Fund ProxSmartHome).
+    local id="$1" tries=0 ip="" draw=""
     info "Warte auf qemu-guest-agent + Netzwerk in der VM ..."
     while true; do
         ip=$(get_vm_ip "$id")
-        if [[ -n "$ip" ]]; then
+        if [[ "$ip" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             ok "VM-IP: $ip"
             return 0
         fi
         tries=$((tries + 1))
+        if [[ "$ip" == fe80:* && $tries -ge 15 ]]; then
+            warn "Nur IPv6-Link-Local ($ip) nach ~30 s – versuche SSH über fe80%${VM_BRIDGE} (das In-VM-Setup fordert DHCP nach)"
+            ok "VM-IP (Link-Local): $ip"
+            return 0
+        fi
         if [[ $tries -ge 120 ]]; then
             err "VM hat nach 240 s keine IP über den Guest-Agent geliefert."
             info "Prüfe: qm guest exec $id -- hostname -I   (Agent installiert?)"
             info "und DHCP am Bridge-Interface ($VM_BRIDGE) – MAC der VM: ${MGMT_MAC:-unbekannt}"
             info "Console-Check: qm terminal $id → cloud-init status / ip a / systemctl status qemu-guest-agent"
+            info "Guest-Diagnose (falls Agent antwortet):"
+            draw=$(qm guest exec "$id" -- ip -o addr 2>/dev/null | sed -n 's/.*"out-data":"\([^"]*\)".*/\1/p' | sed 's/\\n/\n/g' || true)
+            if [[ -n "$draw" ]]; then
+                printf '%s\n' "$draw" | head -n 15 | sed 's/^/    ip│ /' || true
+            fi
+            draw=$(qm guest exec "$id" -- cloud-init status 2>/dev/null | sed -n 's/.*"out-data":"\([^"]*\)".*/\1/p' | sed 's/\\n/\n/g' || true)
+            if [[ -n "$draw" ]]; then
+                printf '%s\n' "$draw" | head -n 10 | sed 's/^/    cloud-init│ /' || true
+            fi
             return 1
         fi
         if [[ $((tries % 30)) -eq 0 ]]; then
             info "… noch keine IP nach ~$((tries * 2)) s (Guest-Agent oder Neighbor-Fallback, MAC ${MGMT_MAC:-?})"
         fi
-        sleep 2
+        sleep "${WAIT_SLEEP_SEC:-2}"
     done
 }
 
@@ -511,6 +543,34 @@ if ! getent hosts packages.ntop.org >/dev/null 2>&1; then
     printf 'nameserver 1.1.1.1\nnameserver 8.8.8.8\n' >> /etc/resolv.conf
 fi
 
+echo ">>> IPv4 auf der Management-NIC sicherstellen (nötig für apt/Internet) ..."
+# Falls cloud-init kein DHCPv4 konfiguriert hat (Live-Fund ProxSmartHome:
+# nur fe80 auf der NIC), hier per DHCP-Client nachhelfen – Mirror-NIC (per
+# MAC) aussparen, die bekommt bewusst keine IP.
+if ! ip -o -4 addr show scope global 2>/dev/null | grep -q "inet "; then
+    MIRROR_WANT_EARLY=$(printf '%s' "${MIRROR_MAC:-}" | tr '[:upper:]' '[:lower:]')
+    for d in /sys/class/net/*; do
+        iface=$(basename "$d")
+        [[ "$iface" == "lo" ]] && continue
+        mac=$(cat "$d/address" 2>/dev/null | tr '[:upper:]' '[:lower:]' || true)
+        if [[ -n "$MIRROR_WANT_EARLY" && "$mac" == "$MIRROR_WANT_EARLY" ]]; then
+            continue
+        fi
+        echo "    keine IPv4 – DHCP-Versuch auf $iface ..."
+        if command -v dhclient >/dev/null 2>&1; then
+            timeout 30 dhclient -v "$iface" >/dev/null 2>&1 || true
+        elif command -v dhcpcd >/dev/null 2>&1; then
+            timeout 30 dhcpcd -w "$iface" >/dev/null 2>&1 || true
+        fi
+        break
+    done
+fi
+if ip -o -4 addr show scope global 2>/dev/null | grep -q "inet "; then
+    echo "    IPv4 vorhanden: $(ip -o -4 addr show scope global 2>/dev/null | awk '{print $4}' | head -1)"
+else
+    echo "    WARNUNG: weiterhin keine IPv4 – apt-Schritte werden ohne Netz fehlschlagen (DHCP/UniFi-Link prüfen)"
+fi
+
 echo ">>> Basis-Pakete (Guest-Agent, Zeit, Capture-Tools) ..."
 apt-get update -qq
 apt-get install -y -qq qemu-guest-agent ca-certificates curl wget iproute2 ethtool >/dev/null
@@ -689,11 +749,26 @@ verify_installation() {
         sleep 2
     done
 
+    # War die Management-IP nur Link-Local, hat das In-VM-Setup evtl. eine
+    # IPv4 nachgefordert – für den Host-Check frisch auflösen.
+    if [[ "$ip" == fe80:* ]]; then
+        local refreshed_ip=""
+        refreshed_ip=$(get_vm_ip "$VM_ID")
+        if [[ "$refreshed_ip" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            ip="$refreshed_ip"
+            ok "VM-IP nach Setup: $ip (IPv4)"
+        fi
+    fi
+    local curl_host="$ip"
+    case "$ip" in
+        fe80:*) curl_host="[${ip}%25${VM_BRIDGE}]" ;;
+    esac
+
     tries=0
     while true; do
-        code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 8 "http://${ip}:${PORT}/" || true)
+        code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 8 "http://${curl_host}:${PORT}/" || true)
         if [[ "$code" == "200" || "$code" == "302" ]]; then
-            ok "ntopng vom Proxmox-Host erreichbar (http://${ip}:${PORT}/)"
+            ok "ntopng vom Proxmox-Host erreichbar (http://${curl_host}:${PORT}/)"
             break
         fi
         tries=$((tries + 1))

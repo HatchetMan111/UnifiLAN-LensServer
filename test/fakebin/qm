@@ -117,7 +117,9 @@ case "$cmd" in
             echo "mock-qm: guest agent not running (HARNESS_GUEST_NOAGENT=1)" >&2
             exit 255
         fi
-        if [[ "$*" == "hostname -I" && "${HARNESS_GUEST_V6FIRST:-0}" == "1" ]]; then
+        if [[ "$*" == "hostname -I" && "${HARNESS_GUEST_V6ONLY:-0}" == "1" ]]; then
+            printf '{"exitcode":0,"out-data":"fe80::82:f4ff:fe6f:fcc1\\n"}\n'
+        elif [[ "$*" == "hostname -I" && "${HARNESS_GUEST_V6FIRST:-0}" == "1" ]]; then
             # Live-Fund: erst fe80 (Link-Local aus der MAC), dann erst IPv4
             printf '{"exitcode":0,"out-data":"fe80::82:f4ff:fe6f:fcc1 %s\\n"}\n' "$(vm_field "$f" 3)"
         elif [[ "$*" == "hostname -I" ]]; then

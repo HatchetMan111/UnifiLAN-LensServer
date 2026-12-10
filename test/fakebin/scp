@@ -30,6 +30,11 @@ if [[ -z "$src" || -z "$dst" ]]; then
     exit 64
 fi
 
-dest_path="${dst#*:}"
+# IPv6-Ziel [fe80::…%25zone]:/pfad – ab "]:" trennen, sonst ab erstem ":"
+if [[ "$dst" == *"]:"* ]]; then
+    dest_path="${dst#*]:}"
+else
+    dest_path="${dst#*:}"
+fi
 cp "$src" "$dest_path"
 echo "mock-scp: $src → $dest_path"
