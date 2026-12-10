@@ -21,8 +21,8 @@ UniFi-Switch ───────────┤
 ## Voraussetzungen
 
 - Proxmox VE (Host-Zugriff als `root`)
-- **Zweite physische NIC** im Proxmox-Host (für das Mirror-Kabel) — der Installer nimmt sie per `--mirror-port <nic>` in die Mirror-Bridge auf. Ohne sie läuft die VM zwar und zeigt die UI, erhält aber keinen gespiegelten Verkehr.
-- UniFi-Switch mit **Port-Mirroring**-Support (die meisten USW-Modelle) und ein freier Switch-Port als Mirror-Ziel
+- **Zweite physische NIC** im Proxmox-Host (für das Mirror-Kabel) — der Installer nimmt sie per `--mirror-port <nic>` in die Mirror-Bridge auf. **Oder nur eine NIC:** dann mit `--single-nic` installieren (siehe unten) — die Mirror-NIC der VM hängt dann an der Management-Bridge und der UniFi-Mirror-Zielport ist der Switch-Port, an dem der Host selbst hängt. Kein Kabelumbau nötig.
+- UniFi-Switch mit **Port-Mirroring**-Support (die meisten USW-Modelle) und ein freier Switch-Port als Mirror-Ziel (im Single-NIC-Modus: der Uplink-Port des Proxmox-Hosts selbst)
 
 ## Installation
 
@@ -32,7 +32,15 @@ Auf dem **Proxmox-Host als root** ausführen:
 bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/UnifiLAN-LensServer/main/install/ntopng.sh)" -- --mirror-port enp3s0f1
 ```
 
-( `<nic>` = die zweite NIC des Hosts, an der später das Mirror-Kabel endet. Namen auflisten mit `ip -o link`. )
+( `<nic>` = die zweite NIC des Hosts, an der später das Mirror-Kabel endet. Namen physischer NICs: `ls /sys/class/net` filtern auf echte Hardware (kein `vmbr*`/`veth*`/`tap*`/`wlp*`), z. B. `enp3s0f1`.)
+
+**Nur eine physische NIC im Host?** Dann stattdessen:
+
+```bash
+bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/UnifiLAN-LensServer/main/install/ntopng.sh)" -- --single-nic
+```
+
+Im Single-NIC-Modus hängt die Mirror-NIC der VM an der Management-Bridge (`vmbr0`); die gespiegelten Pakete kommen über die bestehende Uplink-Leitung des Hosts in die Bridge zurück und werden dort an die Monitor-NIC geflutet. Als UniFi-Mirror-Ziel dient dann der Switch-Port, an dem der Proxmox-Host selbst hängt (siehe nächster Abschnitt).
 
 Der Installer legt vollautomatisch an: Debian-12-Cloud-Image (SHA-512-geprüft) → VM (2 vCPU, 4096 MB, 32 GB, `onboot`) → Mirror-Bridge `vmbr-spiegel` inkl. Eintrag in `/etc/network/interfaces` → in der VM ntopng aus dem offiziellen ntop-Stable-Repo + redis, Mirror-NIC **per MAC erkannt** und promiscuous geschaltet, Management-CIDR als lokale Netze übernommen.
 
@@ -47,10 +55,10 @@ Danach:
 1. UniFi Network Application öffnen → **Devices** → deinen Switch auswählen → Tab **Ports**.
 2. **Port Mirroring** öffnen (je nach UI-Version: ⋯-Menü / Zahnrad am Port → *Port Mirroring* → *Create/New*).
 3. Regel anlegen:
-   - **Destination Port:** ein freier Switch-Port (an dem später das Kabel zum Proxmox hängt)
+   - **Destination Port:** ein freier Switch-Port (an dem später das Kabel zum Proxmox hängt) — **im Single-NIC-Modus:** der Switch-Port, an dem der Proxmox-Host selbst hängt (dessen Uplink)
    - **Source Port:** der **Uplink zum Gateway/Router**
    - **Direction:** **beide** Richtungen (RX und TX)
-4. **Kabel:** Mirror-Ziel-Port des Switches → zweite NIC des Proxmox-Hosts (`--mirror-port`).
+4. **Kabel:** Mirror-Ziel-Port des Switches → zweite NIC des Proxmox-Hosts (`--mirror-port`). Im Single-NIC-Modus ist kein neues Kabel nötig — der Host ist bereits am Ziel-Port eingesteckt.
 5. Fertig — die Spiegelung ist aktiv, sobald der Switch provisioniert ist.
 
 Hinweise:
@@ -73,6 +81,7 @@ Hinweise:
 | `--bridge BR` | `vmbr0` | Management-Bridge (net0) |
 | `--mirror-bridge BR` | `vmbr-spiegel` | Mirror-Bridge (net1, keine IP); wird bei Bedarf angelegt |
 | `--mirror-port NIC` | *(keine)* | Physische Host-NIC in der Mirror-Bridge (Kabel vom UniFi-Zielport) |
+| `--single-nic` | aus | Host mit nur einer physischen NIC: Mirror-NIC an Management-Bridge; UniFi-Ziel = Host-Uplink-Port |
 | `--local-nets LISTE` | *(Auto: Mgmt-CIDR)* | Weitere lokale Netze, z. B. `"10.0.0.0/8"` |
 | `--ip CIDR` | `dhcp` | Statische Management-IP, z. B. `192.168.1.60/24` |
 | `--gateway GW` | | Gateway für statische IP |

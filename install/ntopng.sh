@@ -18,6 +18,8 @@
 #    bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/UnifiLAN-LensServer/main/install/ntopng.sh)"
 #  Mit dedizierter Mirror-NIC (empfohlen), z. B.:
 #    ... " --mirror-port enp3s0f1"
+#  Host mit nur EINER physischen NIC:
+#    ... " --single-nic"
 #
 #  Update / Deinstall / Status / Debug:
 #    ... " --update | ... " --uninstall | ... " --status | ... " --debug
@@ -41,6 +43,8 @@ VM_BRIDGE="vmbr0"            # Management-Bridge (net0)
 MIRROR_BRIDGE="vmbr-spiegel" # Monitoring-Bridge (net1, keine IP am Gast)
 MIRROR_PORT=""               # optional: physische Host-NIC in der Mirror-Bridge
                              # (das Kabel vom UniFi-Mirror-Zielport endet hier)
+SINGLE_NIC=false             # Host mit nur EINER physischen NIC: Mirror-NIC
+                             # hängt an der Management-Bridge (vmbr0)
 LOCAL_NETS=""                # optional: weitere lokale Netze, z. B. "10.0.0.0/8"
 VM_IP="dhcp"                 # oder statisch, z. B. 192.168.1.60/24
 VM_GATEWAY=""                # nur bei statischer IP nötig
@@ -225,13 +229,32 @@ validate_ifname() {
     [[ "$1" =~ ^[A-Za-z0-9._-]{1,15}$ ]]
 }
 
+physical_nics() {
+    # Echte steckbare NICs des Hosts: haben einen /sys-Device-Link (PCI/USB)
+    # und sind kein WLAN (phy80211) – veth/tap/vmbr/tun/fliegen raus.
+    local d iface out=""
+    for d in /sys/class/net/*; do
+        iface=$(basename "$d")
+        case "$iface" in
+            lo|vmbr*|veth*|tap*|tun*|docker*|br-*|virbr*|wl*) continue ;;
+        esac
+        [[ -e "$d/phy80211" ]] && continue
+        [[ -L "$d/device" ]] || continue
+        out="${out} ${iface}"
+    done
+    echo "${out# }"
+}
+
 ensure_mirror_bridge() {
     header "🌉 Mirror-Bridge $MIRROR_BRIDGE"
     validate_ifname "$MIRROR_BRIDGE" || die "Ungültiger Bridge-Name: $MIRROR_BRIDGE"
     if [[ -n "$MIRROR_PORT" ]]; then
         validate_ifname "$MIRROR_PORT" || die "Ungültiger Port-Name: $MIRROR_PORT"
         if ! ip link show dev "$MIRROR_PORT" >/dev/null 2>&1; then
-            die "Mirror-Port '$MIRROR_PORT' existiert auf diesem Host nicht.\n  Vorhandene NICs: $(ip -o link show 2>/dev/null | awk -F': ' '{print $2}' | tr '\n' ' ')"
+            die "Mirror-Port '$MIRROR_PORT' existiert auf diesem Host nicht.\n  Physische NICs dieses Hosts: $(physical_nics)\n  Nur eine physische NIC vorhanden? Dann mit --single-nic installieren:\n    ${ONE_LINER} --single-nic\n  (Mirror-Ziel ist dann der Switch-Port, an dem dieser Host selbst hängt.)"
+        fi
+        if [[ -e "/sys/class/net/${VM_BRIDGE}/brif/${MIRROR_PORT}" ]]; then
+            die "Mirror-Port '$MIRROR_PORT' ist bereits Member der Management-Bridge $VM_BRIDGE – eine NIC kann nicht in zwei Bridges hängen.\n  Für Single-NIC-Hosts stattdessen:  ${ONE_LINER} --single-nic"
         fi
     fi
     if [[ "$MIRROR_BRIDGE" == "$VM_BRIDGE" ]]; then
@@ -356,6 +379,7 @@ parse_args() {
             --bridge)        VM_BRIDGE="${args[$((i+1))]:-}"; i=$((i+2)) ;;
             --mirror-bridge) MIRROR_BRIDGE="${args[$((i+1))]:-}"; i=$((i+2)) ;;
             --mirror-port)   MIRROR_PORT="${args[$((i+1))]:-}"; i=$((i+2)) ;;
+            --single-nic)    SINGLE_NIC=true; i=$((i+1)) ;;
             --local-nets)    LOCAL_NETS="${args[$((i+1))]:-}"; i=$((i+2)) ;;
             --ip)            VM_IP="${args[$((i+1))]:-}"; i=$((i+2)) ;;
             --gateway)       VM_GATEWAY="${args[$((i+1))]:-}"; i=$((i+2)) ;;
@@ -390,6 +414,9 @@ Optionen (hinter dem schließenden Anführungszeichen anhängen, z. B. ... " --m
                        wird bei Bedarf inkl. Stanza in /etc/network/interfaces angelegt)
   --mirror-port NIC    Physische Host-NIC in der Mirror-Bridge, an der das Kabel
                        vom UniFi-Mirror-Zielport endet (empfohlen, z. B. enp3s0f1)
+  --single-nic         Host hat nur EINE physische NIC: Mirror-NIC (net1) hängt
+                       an der Management-Bridge; UniFi-Mirror-Ziel = der
+                       Switch-Port, an dem dieser Host selbst hängt
   --local-nets LISTE   Weitere lokale Netze für ntopng, z. B. "10.0.0.0/8"
   --ip CIDR            Statt DHCP, z. B. 192.168.1.60/24 (+ --gateway …)
   --gateway GW         Gateway für statische IP
@@ -660,13 +687,20 @@ print_summary() {
     echo "     (Menu → Settings → Users)."
     echo "  2. UniFi: eine Switch-Port-Mirroring-Regel anlegen:"
     echo "       Quelle:      Uplink-Port zum Gateway/Router (beide Richtungen)"
-    echo "       Ziel:        freier Switch-Port, per Kabel verbunden mit der"
-    echo "                    Mirror-NIC dieses Proxmox-Hosts (Bridge $MIRROR_BRIDGE)"
-    if [[ -n "$MIRROR_PORT" ]]; then
-        echo "       (Mirror-NIC auf dem Host: $MIRROR_PORT)"
+    if $SINGLE_NIC; then
+        echo "       Ziel:        der Switch-Port, an dem DIESER Proxmox-Host hängt"
+        echo "                    (Single-NIC-Modus: Die Spiegel-Kopien kommen über die"
+        echo "                     Host-Uplink-Leitung in Bridge $MIRROR_BRIDGE zurück und"
+        echo "                     werden dort an die Monitor-NIC der VM geflutet.)"
     else
-        echo "                    Hinweis: Installations-Host ohne --mirror-port –"
-        echo "                    dedizierte NIC der Bridge $MIRROR_BRIDGE in der PVE-GUI zuordnen."
+        echo "       Ziel:        freier Switch-Port, per Kabel verbunden mit der"
+        echo "                    Mirror-NIC dieses Proxmox-Hosts (Bridge $MIRROR_BRIDGE)"
+        if [[ -n "$MIRROR_PORT" ]]; then
+            echo "       (Mirror-NIC auf dem Host: $MIRROR_PORT)"
+        else
+            echo "                    Hinweis: Installations-Host ohne --mirror-port –"
+            echo "                    dedizierte NIC der Bridge $MIRROR_BRIDGE in der PVE-GUI zuordnen."
+        fi
     fi
     echo "  3. Nach wenigen Sekunden erscheinen Clients/Flows/Top-Talker in der UI."
     echo "     >1 eigene VLANs? In ntopng unter Settings → Interfaces → Local networks"
@@ -763,7 +797,22 @@ do_install() {
     if ! ip link show dev "$VM_BRIDGE" >/dev/null 2>&1; then
         die "Management-Bridge '$VM_BRIDGE' existiert nicht.\n  Vorhanden: $(ip -o link show 2>/dev/null | awk -F': ' '{print $2}' | grep -E '^vmbr' | tr '\n' ' ')"
     fi
-    ensure_mirror_bridge
+    if $SINGLE_NIC; then
+        # Host mit nur einer physischen NIC: net1 hängt wie net0 an der
+        # Management-Bridge. Der UniFi-Mirror-Zielport ist dann der Switch-
+        # Port dieses Hosts selbst – die gespiegelten Frames kommen über
+        # dessen Uplink in die Bridge zurück und werden dort an net1
+        # geflutet (unbekanntes Unicast) bzw. als Broadcast/Multicast
+        # ohnehin verteilt. Keine zweite Bridge/NIC/Stanza nötig.
+        if [[ -n "$MIRROR_PORT" ]]; then
+            warn "--mirror-port wird im --single-nic-Modus ignoriert"
+            MIRROR_PORT=""
+        fi
+        MIRROR_BRIDGE="$VM_BRIDGE"
+        info "Single-NIC-Modus: Mirror-NIC (net1) an Management-Bridge $VM_BRIDGE"
+    else
+        ensure_mirror_bridge
+    fi
 
     # Cloud-Image, ID, SSH-Key, Root-Passwort, MACs
     ensure_cloud_image
