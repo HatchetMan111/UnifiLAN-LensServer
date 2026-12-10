@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================================
-# Ntopng-Proxmox Mock-Harness (kein Proxmox-Host nötig)
+# UnifiLAN-Lens Mock-Harness (kein Proxmox-Host nötig)
 #
 # Läuft als unprivilegierter User: `unshare -rm` mappt den User auf root
 # (EUID 0 → Root-Prüfung des Production-Scripts testbar) und isoliert die
@@ -392,7 +392,7 @@ fi
 
 # ── Main (host-seitig) ─────────────────────────────────────────────────────
 
-echo "🧪 Ntopng-Proxmox Mock-Harness"
+echo "🧪 UnifiLAN-Lens Mock-Harness"
 echo "   Installer: $INSTALLER"
 
 # Fixtures: dummy-qcow2 (deterministisch, damit die SHA-512-Verifikation passt)

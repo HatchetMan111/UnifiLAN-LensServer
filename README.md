@@ -1,6 +1,6 @@
-# 📡 Ntopng-Proxmox – Netzwerk-Tiefenansicht für dein UniFi-LAN
+# 🔎 UnifiLAN-Lens – Netzwerk-Tiefenansicht für dein UniFi-LAN
 
-One-Click-Installer (Proxmox VE), der [ntopng](https://www.ntop.org/products/traffic-analysis/ntopng/) (GPLv3, Community-Edition) als kleine VM mit **zwei Netzwerkadaptern** aufsetzt:
+One-Click-Installer (Proxmox VE) für die tiefere Sicht auf dein UniFi-Netzwerk: **UnifiLAN-Lens** setzt [ntopng](https://www.ntop.org/products/traffic-analysis/ntopng/) (GPLv3, Community-Edition) als kleine VM mit **zwei Netzwerkadaptern** auf — Management plus Mirror-NIC für den gespiegelten UniFi-Switch-Verkehr:
 
 - **net0 – Management:** Web-UI im Browser (`http://<VM-IP>:3000`), DHCP oder statisch
 - **net1 – Mirror:** eine eigene Bridge (`vmbr-spiegel`) **ohne IP** – hier kommt der gespiegelte Verkehr aus deinem UniFi-Switch an
@@ -29,7 +29,7 @@ UniFi-Switch ───────────┤
 Auf dem **Proxmox-Host als root** ausführen:
 
 ```bash
-bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/Ntopng-Proxmox/main/install/ntopng.sh)" -- --mirror-port enp3s0f1
+bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/UnifiLAN-LensServer/main/install/ntopng.sh)" -- --mirror-port enp3s0f1
 ```
 
 ( `<nic>` = die zweite NIC des Hosts, an der später das Mirror-Kabel endet. Namen auflisten mit `ip -o link`. )
@@ -87,20 +87,20 @@ Hinweise:
 Beispiel mit statischer IP und weiteren LANs:
 
 ```bash
-bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/Ntopng-Proxmox/main/install/ntopng.sh)" -- --mirror-port enp3s0f1 --ip 192.168.1.60/24 --gateway 192.168.1.1 --local-nets "10.0.0.0/16,172.16.0.0/12"
+bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/UnifiLAN-LensServer/main/install/ntopng.sh)" -- --mirror-port enp3s0f1 --ip 192.168.1.60/24 --gateway 192.168.1.1 --local-nets "10.0.0.0/16,172.16.0.0/12"
 ```
 
 ## Betrieb
 
 ```bash
 # Status (VM, ntopng/redis aktiv?, Web-UI?, Mirror-Paketzähler)
-bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/Ntopng-Proxmox/main/install/ntopng.sh)" -- --status
+bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/UnifiLAN-LensServer/main/install/ntopng.sh)" -- --status
 
 # Update (ntopng aus dem Stable-Repo erneuern; Zeitreihen/Prefs bleiben)
-bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/Ntopng-Proxmox/main/install/ntopng.sh)" -- --update
+bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/UnifiLAN-LensServer/main/install/ntopng.sh)" -- --update
 
 # Deinstallieren (VM weg; Bridge vmbr-spiegel bleibt – bei Bedarf manuell aus /etc/network/interfaces entfernen)
-bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/Ntopng-Proxmox/main/install/ntopng.sh)" -- --uninstall
+bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/UnifiLAN-LensServer/main/install/ntopng.sh)" -- --uninstall
 ```
 
 In der UI lohnen sich v. a.: **Hosts** (Top-Talker), **Flows** (aktive Verbindungen mit Kategorie/DPI), **Interfaces → Mirror-NIC** (Gesamtverkehr, Top-Apps) und **Alerts** (z. B. neues Gerät im Netz, übermäßiger Traffic eines Hosts).

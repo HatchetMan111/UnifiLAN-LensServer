@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # =============================================================================
-#  📡 ntopng – Proxmox-VM-Installer (Netzwerk-Tiefenansicht für UniFi-LANs)
-#  https://github.com/HatchetMan111/Ntopng-Proxmox
+#  🔎 UnifiLAN-Lens – Proxmox-VM-Installer (ntopng-Netzwerk-Tiefenansicht für UniFi-LANs)
+#  https://github.com/HatchetMan111/UnifiLAN-LensServer
 #
 #  Installiert ntopng (https://www.ntop.org, GPLv3, Community-Edition) als
 #  kleine Debian-12-VM mit ZWEI Netzwerkadaptern:
@@ -15,7 +15,7 @@
 #  mit Web-UI statt Desktop-Fenster.
 #
 #  Installation (auf dem Proxmox-Host als root):
-#    bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/Ntopng-Proxmox/main/install/ntopng.sh)"
+#    bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/UnifiLAN-LensServer/main/install/ntopng.sh)"
 #  Mit dedizierter Mirror-NIC (empfohlen), z. B.:
 #    ... " --mirror-port enp3s0f1"
 #
@@ -29,7 +29,7 @@ set -Eeuo pipefail
 # ── Defaults ────────────────────────────────────────────────────────────────
 APP_NAME="ntopng"
 REPO_OWNER="HatchetMan111"
-REPO_NAME="Ntopng-Proxmox"
+REPO_NAME="UnifiLAN-LensServer"
 VM_ID=""                     # leer = automatisch nächste freie ID (qm+pct)
 ID_SCAN_START=240
 VM_HOSTNAME="ntopng"
@@ -61,7 +61,7 @@ VM_ROOT_PASSWORD=""          # bei Install generiert; bei --update bleibt er
 HOST_DNS=""
 INTERFACES_FILE="${INTERFACES_FILE:-/etc/network/interfaces}"
 LOG_FILE="/tmp/${APP_NAME}-installer-$(date +%Y%m%d-%H%M%S).log"
-ONE_LINER='bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/Ntopng-Proxmox/main/install/ntopng.sh)"'
+ONE_LINER='bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/UnifiLAN-LensServer/main/install/ntopng.sh)"'
 
 SSH_OPTS_BASE=(-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null
                -o ConnectTimeout=10 -o BatchMode=yes -o LogLevel=ERROR)
@@ -771,7 +771,7 @@ do_install() {
         info "Nächste freie VM-ID: $VM_ID"
     fi
     SSH_KEY="$TMP_DIR/ntopng_vm_key"
-    ssh-keygen -t ed25519 -N "" -f "$SSH_KEY" -C "ntopng-proxmox-installer" >/dev/null
+    ssh-keygen -t ed25519 -N "" -f "$SSH_KEY" -C "unifilan-lens-installer" >/dev/null
     VM_ROOT_PASSWORD=$(openssl rand -base64 12 2>/dev/null || true)
     if [[ -z "$VM_ROOT_PASSWORD" ]]; then
         VM_ROOT_PASSWORD="nt-$(date +%s)"
