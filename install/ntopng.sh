@@ -34,7 +34,8 @@ REPO_OWNER="HatchetMan111"
 REPO_NAME="UnifiLAN-LensServer"
 VM_ID=""                     # leer = automatisch nächste freie ID (qm+pct)
 ID_SCAN_START=240
-VM_HOSTNAME="ntopng"
+VM_HOSTNAME="UnifLAN-LENS"
+LEGACY_HOSTNAME="ntopng"     # VM-Name früherer Versionen (Find/Dup-Fallback)
 VM_STORAGE="local-lvm"
 VM_DISK=32                   # GB (Cloud-Image wächst per cloud-init growroot)
 VM_CORES=2
@@ -144,7 +145,14 @@ find_free_id() {
 }
 
 find_vm_id_by_hostname() {
-    qm list 2>/dev/null | awk -v h="$VM_HOSTNAME" '$2==h {print $1; exit}'
+    # Aktueller VM-Name zuerst, sonst Legacy-Name früherer Versionen
+    # (z. B. die auf ProxSmartHome unter 'ntopng' angelegte VM 240).
+    local id=""
+    id=$(qm list 2>/dev/null | awk -v h="$VM_HOSTNAME" '$2==h {print $1; exit}' || true)
+    if [[ -z "$id" && "$VM_HOSTNAME" != "$LEGACY_HOSTNAME" ]]; then
+        id=$(qm list 2>/dev/null | awk -v h="$LEGACY_HOSTNAME" '$2==h {print $1; exit}' || true)
+    fi
+    echo "$id"
 }
 
 get_vm_ip() {
@@ -404,7 +412,7 @@ Installation:   bash -c "\$(wget -qLO - https://raw.githubusercontent.com/${REPO
 
 Optionen (hinter dem schließenden Anführungszeichen anhängen, z. B. ... " --mirror-port enp3s0f1):
   --id ID              VM-ID (Default: nächste freie ab 240, CTs+VMs)
-  --hostname NAME      VM-Hostname (Default: ntopng)
+  --hostname NAME      VM-Name/Hostname (Default: UnifLAN-LENS)
   --storage NAME       Storage für Disk (Default: local-lvm)
   --disk GB            Disk-Größe (Default: 32)
   --cores N            vCPUs (Default: 2)
@@ -666,7 +674,7 @@ verify_installation() {
 
 # ── Zusammenfassung ────────────────────────────────────────────────────────
 print_summary() {
-    header "📡 ntopng ist bereit!"
+    header "🔎 $VM_HOSTNAME ist bereit!"
 
     local ip
     ip=$(get_vm_ip "$VM_ID")
@@ -790,9 +798,10 @@ do_install() {
         die "ssh/scp nicht gefunden – openssh-client wird benötigt."
     fi
 
-    # Bereits vorhanden? (Name-Spalte bei `qm list` ist Feld 2)
+    # Bereits vorhanden? (Name-Spalte bei `qm list` ist Feld 2 – auch den
+    # Legacy-Namen früherer Versionen mitzählen, sonst entsteht ein Duplikat)
     local all_ids existing
-    all_ids=$(qm list 2>/dev/null | awk -v h="$VM_HOSTNAME" '$2==h {print $1}' | tr '\n' ' ' | sed 's/ $//')
+    all_ids=$(qm list 2>/dev/null | awk -v h="$VM_HOSTNAME" -v l="$LEGACY_HOSTNAME" '($2==h || $2==l) {print $1}' | tr '\n' ' ' | sed 's/ $//')
     if [[ -n "$all_ids" ]]; then
         existing=${all_ids%% *}
         if [[ "$all_ids" == *" "* ]]; then
@@ -943,6 +952,13 @@ do_update() {
         die "Keine VM mit Hostname '$VM_HOSTNAME' gefunden.\n  Erst installieren:  ${ONE_LINER}"
     fi
     VM_ID="$vm_id"
+    # VM unter Legacy-Namen gefunden? In den aktuellen Namen umbenennen.
+    local cur_name=""
+    cur_name=$(qm config "$VM_ID" 2>/dev/null | awk -F': ' '$1=="name" {print $2; exit}' || true)
+    if [[ -n "$cur_name" && "$cur_name" != "$VM_HOSTNAME" ]]; then
+        info "VM heißt noch '$cur_name' – benenne um in '$VM_HOSTNAME'"
+        qm set "$VM_ID" --name "$VM_HOSTNAME"
+    fi
     MGMT_MAC=$(mac_of_net "$VM_ID" net0)
     MIRROR_MAC=$(mac_of_net "$VM_ID" net1)
     if [[ -z "$MIRROR_MAC" ]]; then

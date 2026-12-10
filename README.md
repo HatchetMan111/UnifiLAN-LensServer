@@ -73,7 +73,7 @@ Hinweise:
 | Option | Default | Beschreibung |
 |---|---|---|
 | `--id ID` | nächste freie ab 240 | VM-ID (CTs + VMs werden mitgeprüft) |
-| `--hostname NAME` | `ntopng` | VM-Hostname |
+| `--hostname NAME` | `UnifLAN-LENS` | VM-Name/Hostname (frühere Versionen: `ntopng` wird erkannt und beim Update umbenannt) |
 | `--storage NAME` | `local-lvm` | Storage für die Disk |
 | `--disk GB` | `32` | Disk-Größe |
 | `--cores N` | `2` | vCPUs |

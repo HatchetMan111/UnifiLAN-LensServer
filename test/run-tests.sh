@@ -94,7 +94,7 @@ seed_preset() {
             printf 'stopped ntopng 10.0.0.243\n' > "$HARNESS_STATE/vms/243"
             ;;
         status-running)
-            printf 'running ntopng 10.0.0.42\n' > "$HARNESS_STATE/vms/244"
+            printf 'running UnifLAN-LENS 10.0.0.42\n' > "$HARNESS_STATE/vms/244"
             touch "$HARNESS_STATE/systemd/ntopng.service.active" \
                   "$HARNESS_STATE/systemd/redis-server.service.active"
             mkdir -p /etc/ntopng
@@ -103,10 +103,10 @@ seed_preset() {
             touch "$HARNESS_STATE/ip-links/vmbr-spiegel"
             ;;
         status-stopped)
-            printf 'stopped ntopng 10.0.0.42\n' > "$HARNESS_STATE/vms/244"
+            printf 'stopped UnifLAN-LENS 10.0.0.42\n' > "$HARNESS_STATE/vms/244"
             ;;
         uninstall)
-            printf 'running ntopng 10.0.0.246\n' > "$HARNESS_STATE/vms/246"
+            printf 'running UnifLAN-LENS 10.0.0.246\n' > "$HARNESS_STATE/vms/246"
             ;;
         *)
             echo "unbekanntes Preset: $preset" >&2
@@ -119,7 +119,7 @@ seed_preset() {
 case_fresh_install() {
     run_installer
     assert_eq "$RC" 0 "Install-Exit-Code 0"
-    assert_contains "$OUT" "ntopng ist bereit!" "Summary erscheint"
+    assert_contains "$OUT" "UnifLAN-LENS ist bereit!" "Summary erscheint"
     assert_contains "$OUT" "http://10.0.0.42:3000/" "Summary zeigt VM-IP + UI-Port 3000"
     assert_contains "$OUT" "admin / admin" "Default-Login in Summary genannt"
     assert_contains "$OUT" "MockRootPW1234" "generiertes VM-Root-PW in Summary"
@@ -132,7 +132,7 @@ case_fresh_install() {
     # VM-Erzeugung: 2 NICs, Management + Mirror
     local c
     c=$(cat "$HARNESS_STATE/qm-create-240.args" 2>/dev/null || echo "")
-    assert_contains "$c" "--name ntopng" "VM heißt 'ntopng'"
+    assert_contains "$c" "--name UnifLAN-LENS" "VM heißt 'UnifLAN-LENS'"
     assert_contains "$c" "--cores 2" "2 vCPUs"
     assert_contains "$c" "--memory 4096" "RAM 4096 MB"
     assert_contains "$c" "--onboot 1" "onboot=1 (Reboot-sicher)"
@@ -224,6 +224,8 @@ case_update_stopped() {
     run_installer --update
     assert_eq "$RC" 0 "Update-Exit-Code 0"
     assert_contains "$OUT" "Mirror-MAC aus qm-Konfig: 02:AA:BB:CC:DD:02" "Update liest Mirror-MAC aus qm config"
+    assert_contains "$OUT" "benenne um in 'UnifLAN-LENS'" "Legacy-VM 'ntopng' wird gefunden und umbenannt"
+    assert_file_contains "$HARNESS_STATE/qm-set-243.args" "--name UnifLAN-LENS" "Rename via qm set ausgeführt"
     assert_contains "$OUT" "VM ist gestoppt – starte sie" "gestoppte VM wird für Update gestartet"
     assert_contains "$OUT" "Update abgeschlossen" "Update-Summary erscheint"
     assert_file_contains /etc/ntopng/ntopng.conf.d/10-mirror.conf "-i=" "Update schreibt Mirror-Config neu"
@@ -282,6 +284,7 @@ case_help() {
     assert_contains "$OUT" "--mirror-port" "Help listet --mirror-port"
     assert_contains "$OUT" "--mirror-bridge" "Help listet --mirror-bridge"
     assert_contains "$OUT" "--local-nets" "Help listet --local-nets"
+    assert_contains "$OUT" "UnifLAN-LENS" "Help nennt Default-VM-Namen"
 }
 
 case_zero_fallback() {
@@ -300,7 +303,7 @@ case_dashdash_install() {
     RC=$?
     assert_eq "$RC" 0 "Exit-Code 0 (\$0='--' + --mirror-port)"
     assert_not_contains "$OUT" "Unbekannte Option" "kein Parse-Abbruch an '--'"
-    assert_contains "$OUT" "ntopng ist bereit!" "Install läuft mit '--'-Aufrufform durch"
+    assert_contains "$OUT" "UnifLAN-LENS ist bereit!" "Install läuft mit '--'-Aufrufform durch"
     assert_file_contains "$INTERFACES_FILE" "bridge-ports enp9s0f0" "Mirror-Port nach '--' korrekt übernommen"
 }
 
@@ -335,7 +338,7 @@ case_import_new_format() {
     run_installer --single-nic
     assert_eq "$RC" 0 "Install-Exit-Code 0 (neues Import-Format)"
     assert_contains "$OUT" "successfully imported disk 'local-lvm:vm-240-disk-0'" "neues Format in Ausgabe sichtbar"
-    assert_contains "$OUT" "ntopng ist bereit!" "Install läuft mit neuem Format durch"
+    assert_contains "$OUT" "UnifLAN-LENS ist bereit!" "Install läuft mit neuem Format durch"
     local s
     s=$(cat "$HARNESS_STATE/qm-set-240.args" 2>/dev/null || echo "")
     assert_contains "$s" "scsi0 local-lvm:vm-240-disk-0" "Disk-Ref korrekt als scsi0 übernommen"
