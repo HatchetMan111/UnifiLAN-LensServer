@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# Mock: wget – stellt Cloud-Image + SHA512SUMS als Fixtures bereit.
+set -uo pipefail
+
+out_mode="file"
+out_dest=""
+url=""
+args=("$@")
+i=0
+while [[ $i -lt ${#args[@]} ]]; do
+    a="${args[$i]}"
+    case "$a" in
+        -O | -qO)
+            out_dest="${args[$((i + 1))]:-}"
+            i=$((i + 1))
+            ;;
+        -O- | -qO-)
+            out_mode="stdout"
+            ;;
+        -*) ;;
+        *) url="$a" ;;
+    esac
+    i=$((i + 1))
+done
+
+case "$url" in
+    *debian-12-generic-amd64.qcow2)
+        [[ -n "$out_dest" ]] || { echo "mock-wget: -O fehlt (qcow2)" >&2; exit 1; }
+        cp "${HARNESS_ASSETS:?HARNESS_ASSETS fehlt}/dummy.qcow2" "$out_dest"
+        ;;
+    *SHA512SUMS*)
+        # Der Installer verifiziert mit sha512sum – die Mock-SUMS muss
+        # die SHA-512 (nicht SHA-256) des Fixtures enthalten.
+        sum=$(sha512sum "${HARNESS_ASSETS:?}/dummy.qcow2" | awk '{print $1}')
+        if [[ "$out_mode" == "stdout" ]]; then
+            printf '%s  debian-12-generic-amd64.qcow2\n' "$sum"
+        else
+            printf '%s  debian-12-generic-amd64.qcow2\n' "$sum" > "$out_dest"
+        fi
+        ;;
+    *)
+        echo "mock-wget: unerwartete URL: $url" >&2
+        exit 6
+        ;;
+esac
+exit 0

@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Mock: ifup – erzeugt den Bridge-Link-State wie echtes ifup.
+set -uo pipefail
+STATE="${HARNESS_STATE:?HARNESS_STATE fehlt}"
+mkdir -p "$STATE/ip-links"
+for a in "$@"; do
+    touch "$STATE/ip-links/$a"
+done
+exit 0

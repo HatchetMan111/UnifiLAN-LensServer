@@ -1,0 +1,117 @@
+#!/usr/bin/env bash
+# Mock: qm (Proxmox-VM-Toolkit) – state-basiert für den Test-Harness.
+# State: $HARNESS_STATE/vms/<id> = "status name ip"
+set -uo pipefail
+
+STATE="${HARNESS_STATE:?HARNESS_STATE fehlt}"
+LOG="$STATE/qm-calls.log"
+mkdir -p "$STATE/vms"
+
+log_call() { echo "qm $*" >> "$LOG"; }
+
+vm_field() { # $1=file $2=field(1=status 2=name 3=ip)
+    awk -v f="$2" '{print $f}' "$1"
+}
+
+cmd="${1:-}"
+[[ $# -gt 0 ]] && shift
+
+case "$cmd" in
+    list)
+        echo "VMID Name       Status    Mem(MB) Uptime(Mins)"
+        for f in "$STATE"/vms/*; do
+            [[ -e "$f" ]] || continue
+            id=$(basename "$f")
+            echo "$id  $(vm_field "$f" 2)   $(vm_field "$f" 1)   4096  12"
+        done
+        ;;
+    status)
+        id="${1:?id fehlt}"; log_call status "$id"
+        f="$STATE/vms/$id"
+        if [[ ! -f "$f" ]]; then
+            echo "mock-qm: VM $id nicht gefunden" >&2
+            exit 2
+        fi
+        echo "status: $(vm_field "$f" 1)"
+        ;;
+    create)
+        id="${1:?id fehlt}"; shift
+        log_call create "$id" "$@"
+        echo "$@" > "$STATE/qm-create-$id.args"
+        if [[ "${HARNESS_FAIL_CREATE:-0}" == "1" ]]; then
+            echo "mock-qm: create fehlgeschlagen (HARNESS_FAIL_CREATE=1)" >&2
+            exit 9
+        fi
+        hn=$(awk '$1=="--name" {print $2}' "$STATE/qm-create-$id.args")
+        printf 'stopped %s 10.0.0.42\n' "$hn" > "$STATE/vms/$id"
+        ;;
+    config)
+        id="${1:?id fehlt}"; log_call config "$id"
+        f="$STATE/vms/$id"
+        [[ -f "$f" ]] || { echo "mock-qm: VM $id nicht gefunden" >&2; exit 2; }
+        # net0/net1 aus den create-Args rekonstruieren (MAC-Erkennung testen)
+        cargs=$(cat "$STATE/qm-create-$id.args" 2>/dev/null || echo "")
+        if [[ -z "$cargs" ]]; then
+            # vor-seedierte VM ohne create (Update/Status-Presets): feste MACs
+            printf 'name: %s\nnet0: virtio=02:AA:BB:CC:DD:01,bridge=vmbr0\nnet1: virtio=02:AA:BB:CC:DD:02,bridge=vmbr-spiegel\n' "$(vm_field "$f" 2)"
+        else
+            n0=$(printf '%s' "$cargs" | grep -oE -- '--net0 [^ ]+' | awk '{print $2}')
+            n1=$(printf '%s' "$cargs" | grep -oE -- '--net1 [^ ]+' | awk '{print $2}')
+            printf 'name: %s\nnet0: %s\nnet1: %s\n' "$(vm_field "$f" 2)" "$n0" "$n1"
+        fi
+        ;;
+    importdisk)
+        id="${1:?id fehlt}"; shift
+        log_call importdisk "$id" "$@"
+        echo "  Imported disk as 'unused0:local-lvm:vm-${id}-disk-1'"
+        ;;
+    set)
+        id="${1:?id fehlt}"; shift
+        log_call set "$id" "$@"
+        echo "qm $*" >> "$STATE/qm-set-$id.args"
+        ;;
+    "disk")
+        sub="${1:?disk-sub fehlt}"; id="${2:?id fehlt}"
+        log_call disk "$sub" "$id" "${@:3}"
+        ;;
+    start)
+        id="${1:?id fehlt}"; log_call start "$id"
+        f="$STATE/vms/$id"
+        [[ -f "$f" ]] || { echo "mock-qm: VM $id nicht gefunden" >&2; exit 2; }
+        printf 'running %s %s\n' "$(vm_field "$f" 2)" "$(vm_field "$f" 3)" > "$f"
+        ;;
+    stop)
+        id="${1:?id fehlt}"; log_call stop "$id"
+        f="$STATE/vms/$id"
+        [[ -f "$f" ]] || { echo "mock-qm: VM $id nicht gefunden" >&2; exit 2; }
+        printf 'stopped %s %s\n' "$(vm_field "$f" 2)" "$(vm_field "$f" 3)" > "$f"
+        ;;
+    destroy)
+        id="${1:?id fehlt}"; log_call destroy "$id" "$@"
+        rm -f "$STATE/vms/$id"
+        ;;
+    "guest")
+        sub="${1:?guest-sub fehlt}"; id="${2:?id fehlt}"
+        if [[ "${3:-}" == "--" ]]; then shift 3; else shift 2; fi
+        f="$STATE/vms/$id"
+        if [[ ! -f "$f" ]]; then
+            echo "mock-qm: VM $id nicht gefunden" >&2
+            exit 2
+        fi
+        if [[ "$(vm_field "$f" 1)" != "running" ]]; then
+            echo "mock-qm: guest agent nicht erreichbar (VM gestoppt)" >&2
+            exit 255
+        fi
+        log_call "guest exec $id $*"
+        if [[ "$*" == "hostname -I" ]]; then
+            printf '{"exitcode":0,"out-data":"%s\\n"}\n' "$(vm_field "$f" 3)"
+        else
+            export FAKEBIN_PATH="${FAKEBIN_PATH:?FAKEBIN_PATH fehlt}"
+            exec env PATH="$FAKEBIN_PATH:$PATH" bash -c "$*"
+        fi
+        ;;
+    *)
+        echo "mock-qm: unbekannter Befehl: $cmd" >&2
+        exit 64
+        ;;
+esac

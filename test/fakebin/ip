@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# Mock: ip – Host-Seite: Link-Existenz/Bridges aus $HARNESS_STATE/ip-links/.
+# Gast-Seite (inner): alles außer Link-Checks wird als erfolgreiches No-Op
+# behandelt (promisc setzen etc. – im NS darf nichts am echten Netz drehen).
+set -uo pipefail
+
+STATE="${HARNESS_STATE:?HARNESS_STATE fehlt}"
+mkdir -p "$STATE/ip-links"
+LOG="$STATE/ip-calls.log"
+echo "ip $*" >> "$LOG"
+
+# Argumente bereinigen (Flags ohne Wert filtern light)
+args=("$@")
+
+# `ip link show dev <name>` (Host-Checks des Installers)
+if [[ "${args[*]:-}" == *"link show dev"* ]]; then
+    dev=""
+    for ((i = 0; i < ${#args[@]}; i++)); do
+        if [[ "${args[$i]}" == "dev" ]]; then
+            dev="${args[$((i + 1))]:-}"
+        fi
+    done
+    if [[ -n "$dev" && -e "$STATE/ip-links/$dev" ]]; then
+        echo "3: $dev: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500"
+        exit 0
+    fi
+    echo "Device \"$dev\" does not exist." >&2
+    exit 1
+fi
+
+# `ip -o link show` (Fehlertexte-Listen im Installer)
+if [[ "${args[*]:-}" == *"link show"* ]]; then
+    for f in "$STATE"/ip-links/*; do
+        [[ -e "$f" ]] || continue
+        echo "3: $(basename "$f"): <UP> mtu 1500"
+    done
+    exit 0
+fi
+
+# alles andere (`link set ... promisc on`, `addr show`, `route show`):
+# Gast-Logik braucht echte Ausgaben – die liefert der echte Namespace-
+# Zustand (lo + eth0 der Sandbox). Wir delegieren ans echte /usr/bin/ip,
+# wenn vorhanden, sonst No-Op.
+if [[ -x /usr/bin/ip ]]; then
+    exec /usr/bin/ip "$@"
+fi
+exit 0

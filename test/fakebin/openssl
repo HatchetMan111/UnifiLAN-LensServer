@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Mock: openssl – deterministische Zufallswerte (für assertierbare
+# Passwörter + MACs). -hex ist zustandsbasiert, damit MGMT- und
+# Mirror-MAC verschieden sind (gen_mac liest 5 Bytes = 10 Hex-Zeichen).
+set -uo pipefail
+if [[ "${1:-}" == "rand" ]]; then
+    case "${2:-}" in
+        -base64)
+            echo "MockRootPW1234"
+            ;;
+        -hex)
+            STATE="${HARNESS_STATE:?HARNESS_STATE fehlt}"
+            mkdir -p "$STATE"
+            n=$(cat "$STATE/openssl-hex.count" 2>/dev/null || echo 0)
+            n=$((n + 1))
+            echo "$n" > "$STATE/openssl-hex.count"
+            printf 'aabbccdd%02x\n' "$n"
+            ;;
+        *)
+            echo "mock-openssl: rand $2 nicht gemockt" >&2
+            exit 64
+            ;;
+    esac
+    exit 0
+fi
+exec /usr/bin/openssl "$@"

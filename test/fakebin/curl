@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# Mock: curl – ntop-Repo-Deb-Download + ntopng-HTTP-Checks.
+set -uo pipefail
+
+STATE="${HARNESS_STATE:?HARNESS_STATE fehlt}"
+mkdir -p "$STATE/curl-calls"
+
+out=""
+url=""
+args=("$@")
+for ((i = 0; i < ${#args[@]}; i++)); do
+    a="${args[$i]}"
+    case "$a" in
+        -o | --output)
+            out="${args[$((i + 1))]:-}"
+            i=$((i + 1))
+            ;;
+        -*) ;;
+        *) url="$a" ;;
+    esac
+done
+echo "$url" >> "$STATE/curl-calls/urls.log"
+
+case "$url" in
+    *apt-ntop-stable.deb)
+        [[ -n "$out" ]] || { echo "mock-curl: -o fehlt (apt-ntop deb)" >&2; exit 1; }
+        printf 'dummy-apt-ntop-deb' > "$out"
+        ;;
+    http://127.0.0.1:*/|http://10.0.0.*:*/*)
+        # UI-Check: 302 nur wenn ntopng aktiv ist (sonst 000)
+        if [[ -f "$STATE/systemd/ntopng.service.active" ]]; then
+            printf '302'
+        else
+            printf '000'
+        fi
+        ;;
+    *)
+        echo "mock-curl: unerwartete URL: $url" >&2
+        exit 6
+        ;;
+esac

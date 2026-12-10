@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Mock: scp – kopiert die Datei lokal (VM = Mount-Namespace).
+set -uo pipefail
+
+src=""
+dst=""
+args=("$@")
+i=0
+while [[ $i -lt ${#args[@]} ]]; do
+    a="${args[$i]}"
+    case "$a" in
+        -o | -i | -P)
+            i=$((i + 2))
+            continue
+            ;;
+        -*) ;;
+        *)
+            if [[ -z "$src" ]]; then
+                src="$a"
+            else
+                dst="$a"
+            fi
+            ;;
+    esac
+    i=$((i + 1))
+done
+
+if [[ -z "$src" || -z "$dst" ]]; then
+    echo "mock-scp: Quelle/Ziel unklar (args: $*)" >&2
+    exit 64
+fi
+
+dest_path="${dst#*:}"
+cp "$src" "$dest_path"
+echo "mock-scp: $src → $dest_path"

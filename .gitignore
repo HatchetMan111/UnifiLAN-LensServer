@@ -1,0 +1,4 @@
+# Temp
+*.log
+node_modules/
+tests/assets/dummy.qcow2

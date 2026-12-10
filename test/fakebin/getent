@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Mock: getent – DNS-Simulation für verify_vm_dns.
+# Modi ($HARNESS_DNS_MODE): ok | flaky4 | late | dead (wie Traycer-Harness)
+set -uo pipefail
+
+STATE="${HARNESS_STATE:?HARNESS_STATE fehlt}"
+mkdir -p "$STATE"
+
+n=$(cat "$STATE/getent.count" 2>/dev/null || echo 0)
+n=$((n + 1))
+echo "$n" > "$STATE/getent.count"
+
+case "${HARNESS_DNS_MODE:-ok}" in
+    ok) exit 0 ;;
+    flaky4) [[ $n -le 4 ]] && exit 2; exit 0 ;;
+    late) [[ $n -le 10 ]] && exit 2; exit 0 ;;
+    dead) exit 2 ;;
+    *) exit 0 ;;
+esac

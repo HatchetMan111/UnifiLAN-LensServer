@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Mock: ssh – führt den remote-Befehl LOKAL aus (die "VM" ist der
+# Mount-Namespace selbst). Non-Flag-Argumente: erstes mit @ = Ziel,
+# danach der Befehl (vom Installer als EIN String übergeben).
+set -uo pipefail
+
+target=""
+cmd=""
+args=("$@")
+i=0
+while [[ $i -lt ${#args[@]} ]]; do
+    a="${args[$i]}"
+    case "$a" in
+        -o | -i | -p)
+            i=$((i + 2))   # Option mit Wert überspringen
+            continue
+            ;;
+        -*) ;;
+        *)
+            if [[ -z "$target" && "$a" == *@* ]]; then
+                target="$a"
+            else
+                cmd="$a"
+            fi
+            ;;
+    esac
+    i=$((i + 1))
+done
+
+if [[ -z "$cmd" ]]; then
+    echo "mock-ssh: kein Befehl gefunden (args: $*)" >&2
+    exit 64
+fi
+
+export FAKEBIN_PATH="${FAKEBIN_PATH:?FAKEBIN_PATH fehlt}"
+exec env PATH="$FAKEBIN_PATH:$PATH" bash -c "$cmd"
