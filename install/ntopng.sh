@@ -699,15 +699,18 @@ $( [[ -n "$LOCAL_NETS_ALL" ]] && printf -- '--local-networks=%s\n' "$LOCAL_NETS_
 CONFEOF
 printf '%s\n' "$MIRROR_IFACE" > /etc/ntopng/mirror-iface.name
 
-# Mirror-NIC hart promiscuous (auch bei gespiegeltem Unicast-Verkehr) –
+# Mirror-NIC hochfahren + promiscuous (auch bei gespiegeltem Unicast) –
 # per systemd-Drop-in bei jedem Start, Offloads für saubere Zähler aus.
+# WICHTIG 'up': die NIC hat keine IP-Config (cloud-init lässt sie DOWN),
+# pcap-Open auf down -> "Unable to open interface … [22] Invalid argument"
+# und ntopng beendet sich vor dem Webserver-Start (Live-Fund ProxSmartHome).
 mkdir -p /etc/systemd/system/ntopng.service.d
 cat > /etc/systemd/system/ntopng.service.d/mirror.conf <<UNITEEOF
 [Service]
-ExecStartPre=-/bin/ip link set dev $MIRROR_IFACE promisc on
+ExecStartPre=-/bin/ip link set dev $MIRROR_IFACE up promisc on
 ExecStartPre=-/bin/sh -c 'ethtool -K $MIRROR_IFACE gro off gso off tso off rx off tx off >/dev/null 2>&1 || true'
 UNITEEOF
-ip link set dev "$MIRROR_IFACE" promisc on 2>/dev/null || true
+ip link set dev "$MIRROR_IFACE" up promisc on 2>/dev/null || true
 
 echo ">>> Services aktivieren (redis + ntopng) ..."
 systemctl daemon-reload

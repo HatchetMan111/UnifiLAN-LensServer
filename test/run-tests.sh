@@ -173,7 +173,7 @@ case_fresh_install() {
     assert_file_contains /etc/ntopng/ntopng.conf.d/10-mirror.conf "--local-networks=" "lokale Netze auto (Mgmt-CIDR)"
     assert_file_contains /etc/ntopng/ntopng.conf.d/10-mirror.conf "--max-num-flows=131072" "Flow-Limit für 4-GB-VM"
     assert_file /etc/ntopng/mirror-iface.name "Mirror-Interface-Name gespeichert"
-    assert_file_contains /etc/systemd/system/ntopng.service.d/mirror.conf "promisc on" "Promisc-Drop-in für Mirror-NIC"
+    assert_file_contains /etc/systemd/system/ntopng.service.d/mirror.conf "up promisc on" "Up+Promisc-Drop-in für Mirror-NIC (down = pcap EINVAL)"
 }
 
 case_id_skip() {
