@@ -6,10 +6,12 @@
 #  Installiert ntopng (https://www.ntop.org, GPLv3, Community-Edition) als
 #  kleine Debian-12-VM mit ZWEI Netzwerkadaptern:
 #    - net0: Management (vmbr0, DHCP oder statisch) – Web-UI auf Port 3000
-#    - net1: Mirror/Monitoring (eigene Bridge vmbr-spiegel, KEINE IP)
+#    - net1: Mirror/Monitoring (Bridge vmbr-spiegel oder – im Single-NIC-
+#            Modus – die Management-Bridge, KEINE IP)
 #            Hier kommt der gespiegelte Verkehr aus dem UniFi-Switch an
-#            (Port-Mirroring: Quelle = Uplink zum Gateway, Ziel = ein freier
-#             Switch-Port, der per Kabel an der Mirror-NIC des Hosts hängt).
+#            (Port-Mirroring: Quelle = Uplink zum Gateway, Ziel = freier
+#             Switch-Port zur Mirror-NIC des Hosts bzw. im Single-NIC-Modus
+#             der Uplink-Port des Hosts selbst).
 #  ntopng sieht dann DPI-Flows deines gesamten LANs: Top-Talker, Apps/
 #  Kategorien, neue Geräte, Alerts – wie Sniffnet, aber als Dauer-Dienst
 #  mit Web-UI statt Desktop-Fenster.
@@ -1133,6 +1135,16 @@ do_update() {
     fi
     MGMT_MAC=$(mac_of_net "$VM_ID" net0)
     MIRROR_MAC=$(mac_of_net "$VM_ID" net1)
+    # Echte Mirror-Bridge aus der VM-Konfig ableiten (Single-NIC-VM: vmbr0) –
+    # sonst zeigt die Summary die falschen UniFi-Anweisungen (2-NIC-Text).
+    local net1_bridge=""
+    net1_bridge=$(qm config "$VM_ID" 2>/dev/null | grep -E '^net1:' | grep -oE 'bridge=[^,[:space:]]+' | head -1 | cut -d= -f2 || true)
+    if [[ -n "$net1_bridge" ]]; then
+        MIRROR_BRIDGE="$net1_bridge"
+        if [[ "$MIRROR_BRIDGE" == "$VM_BRIDGE" ]]; then
+            SINGLE_NIC=true
+        fi
+    fi
     if [[ -z "$MIRROR_MAC" ]]; then
         die "VM $VM_ID hat keine net1 (Mirror-NIC) in der qm-Konfig.\n  Erwartet: net1 auf Bridge $MIRROR_BRIDGE.\n  Reparatur: VM in der PVE-GUI um eine zweite NIC (Bridge $MIRROR_BRIDGE) ergänzen oder per --force neu aufsetzen."
     fi

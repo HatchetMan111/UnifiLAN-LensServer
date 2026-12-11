@@ -231,6 +231,7 @@ case_update_stopped() {
     assert_file_contains "$HARNESS_STATE/qm-set-243.args" "--name UnifLAN-LENS" "Rename via qm set ausgeführt"
     assert_contains "$OUT" "VM ist gestoppt – starte sie" "gestoppte VM wird für Update gestartet"
     assert_contains "$OUT" "Update abgeschlossen" "Update-Summary erscheint"
+    assert_contains "$OUT" "Bridge vmbr-spiegel" "Summary zeigt aus qm config abgeleitete Mirror-Bridge"
     assert_file_contains /etc/ntopng/ntopng.conf.d/10-mirror.conf "-i=" "Update schreibt Mirror-Config neu"
 }
 

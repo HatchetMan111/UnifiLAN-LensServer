@@ -66,6 +66,18 @@ Danach:
 2. **UniFi-Mirror einrichten** (nächster Abschnitt).
 3. Nach wenigen Sekunden erscheinen Clients, Flows und Top-Talker in der UI.
 
+## Produktiv einrichten (nach der Installation)
+
+Die VM läuft ab der Installation; produktiv wird sie mit diesen fünf Schritten:
+
+1. **Login sichern:** `admin/admin` ist das ntopng-Default — sofort unter **Settings → Users** das Admin-Passwort ändern (besser: zusätzlich einen eigenen Admin-User anlegen). Die UI läuft über **HTTP** — nur im LAN/VPN nutzen, nie ins Internet exposen; für HTTPS in ntopng die UI auf Port 3001 mit eigenem Zertifikat umstellen oder die VM hinter einem VPN/Revers-Proxy betreiben.
+2. **Mirror-Regel im UniFi anlegen** (nächster Abschnitt): Quelle = Uplink zum Gateway (RX+TX). Ziel = im 2-NIC-Modus ein freier Switch-Port per Kabel zur zweiten Host-NIC; **im Single-NIC-Modus der Switch-Port, an dem der Proxmox-Host selbst hängt** (kein neues Kabel). Vorsicht im Single-NIC-Modus: Der Ziel-Port trägt auch den normalen Host-Verkehr — falls der Host danach nicht mehr erreichbar ist, die Regel im UniFi wieder entfernen und auf den 2-NIC-Modus ausweichen.
+3. **Lokale Netze vervollständigen:** Das Management-CIDR wird automatisch eingetragen; alle weiteren LANs/VLANs (z. B. IoT, Gast, Server) unter **Settings → Interfaces → Local networks** ergänzen, damit sie als „lokal" statt „remote" gelten.
+4. **Feste IP für die VM:** Die Management-IP per DHCP-Reservierung im UniFi an die VM-MAC binden (oder beim Install `--ip/--gateway` verwenden), damit die UI-URL stabil bleibt.
+5. **Alerts + Neustart-Test:** Unter **Alerts** Benachrichtigungen aktivieren (z. B. neues Gerät im Netz, übermäßiger Traffic eines Hosts) und einen Alert-Endpunkt (Syslog/E-Mail) eintragen, falls gewünscht. Dann die VM einmal bewusst neu starten (PVE-GUI → VM → Reboot) und mit `--status` prüfen: ntopng kommt selbst hoch, Mirror-NIC wird per Drop-in wieder `up promisc` gesetzt, Historie (RRD/redis) bleibt erhalten.
+
+**Betrieb danach:** Updates ausschließlich über `--update` (installiert ntopng aus dem Stable-Repo neu, Prefs/Zeitreihen bleiben); vor größeren Eingriffen einen PVE-Snapshot der VM ziehen. Bei voller Flow-Tabelle / vielen gedroppten Paketen im Interface-Status: VM-RAM auf 8192 MB erhöhen (PVE-GUI) oder den Mirror-Ziel-Port auf eine schnellere Leitung legen — Kopien über Zielport-Speed hinaus verwirft der Switch, die Statistik bleibt als Untergrenze brauchbar.
+
 ## UniFi-Port-Mirroring einrichten
 
 1. UniFi Network Application öffnen → **Devices** → deinen Switch auswählen → Tab **Ports**.
