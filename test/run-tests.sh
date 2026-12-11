@@ -165,7 +165,7 @@ case_fresh_install() {
     aptlog=$(cat "$HARNESS_STATE/apt-get.log" 2>/dev/null || echo "")
     assert_contains "$aptlog" "apt-ntop-stable.deb" "ntop-Repo-Deb installiert"
     assert_contains "$aptlog" "ntopng" "ntopng per apt installiert"
-    assert_file /etc/apt/sources.list.d/ntop.list "ntop-APT-Quelle vorhanden"
+    assert_file /etc/apt/sources.list.d/ntop-stable.list "ntop-APT-Quelle vorhanden (echter Paket-Dateiname)"
     assert_file_contains /etc/ntopng/ntopng.conf "-w=3000" "HTTP-Port 3000 in ntopng.conf"
     assert_file_contains /etc/ntopng/ntopng.conf "-W=0" "HTTPS-Default 3001 deaktiviert"
     assert_file_contains /etc/ntopng/ntopng.conf.d/10-mirror.conf "-i=" "Mirror-Interface in conf.d gesetzt"

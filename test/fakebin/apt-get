@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Mock: apt-get – simuliert die ntop-Repo- und ntopng-Installation minimal:
-# Die apt-ntop-stable.deb „instaliert“ /etc/apt/sources.list.d/ntop.list,
+# Die apt-ntop-stable.deb „instaliert“ /etc/apt/sources.list.d/ntop-stable.list,
 # das ntopng-Paket legt /etc/ntopng/ntopng.conf + conf.d an.
 set -uo pipefail
 echo "mock-apt-get: $*" >> "${HARNESS_STATE:?}/apt-get.log"
@@ -8,7 +8,7 @@ echo "mock-apt-get: $*" >> "${HARNESS_STATE:?}/apt-get.log"
 case " $* " in
     *"apt-ntop-stable.deb"*)
         mkdir -p /etc/apt/sources.list.d
-        printf 'deb https://packages.ntop.org/apt-stable/bookworm x64/\n' > /etc/apt/sources.list.d/ntop.list
+        printf 'deb https://packages.ntop.org/apt-stable/bookworm x64/\n' > /etc/apt/sources.list.d/ntop-stable.list
         ;;
 esac
 

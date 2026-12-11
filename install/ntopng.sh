@@ -644,17 +644,20 @@ echo "    Lokale Netze: ${LOCAL_NETS_ALL:-<Auto-Erkennung durch ntopng>}"
 echo ">>> ntop-APT-Repo (stable, bookworm) eintragen ..."
 cd /tmp
 curl -fsSL --retry 3 "${NTOP_DEB_URL:-https://packages.ntop.org/apt-stable/bookworm/all/apt-ntop-stable.deb}" -o apt-ntop-stable.deb
-apt-get install -y -qq ./apt-ntop-stable.deb >/dev/null
+# Ausgabe sichtbar lassen: postinst macht apt update – Fehler sonst unsichtbar
+apt-get install -y -qq ./apt-ntop-stable.deb
 rm -f ./apt-ntop-stable.deb
-if [[ ! -f /etc/apt/sources.list.d/ntop.list ]]; then
-    echo "FEHLER: ntop-Repo fehlt (/etc/apt/sources.list.d/ntop.list)."
+# Das Paket legt ntop-stable.list an (NICHT ntop.list – Live-Fund); wir
+# akzeptieren jede ntop*.list, damit Paket-Umbenennungen nicht brechen.
+if ! compgen -G "/etc/apt/sources.list.d/ntop*.list" >/dev/null; then
+    echo "FEHLER: ntop-Repo fehlt (keine /etc/apt/sources.list.d/ntop*.list)."
     echo "  Prüfe: ls /etc/apt/sources.list.d/  + cat /etc/apt/sources.list.d/ntop* 2>/dev/null"
     exit 9
 fi
 
 echo ">>> ntopng + redis installieren ..."
 apt-get update -qq
-apt-get install -y -qq ntopng >/dev/null
+apt-get install -y -qq ntopng
 ntopng --version | head -1 || true
 systemctl enable redis-server.service >/dev/null 2>&1 \
     || systemctl enable redis.service >/dev/null 2>&1 || true
