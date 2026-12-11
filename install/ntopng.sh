@@ -208,7 +208,10 @@ vm_ssh() {
 vm_scp() {
     local ip="$1" src="$2" dst="$3" target=""
     case "$ip" in
-        fe80:*) target="root@[${ip}%25${VM_BRIDGE}]:${dst}" ;;
+        # ACHTUNG: scp will die Zone LITERAL (%vmbr0) im eckigen Host –
+        # %25 ist nur die URL-Kodierung (curl, s. u.) und lässt OpenSSH
+        # sonst die Zone nicht auflösen (Live-Fund ProxSmartHome).
+        fe80:*) target="root@[${ip}%${VM_BRIDGE}]:${dst}" ;;
         *)      target="root@${ip}:${dst}" ;;
     esac
     scp "${SSH_OPTS_BASE[@]}" -i "$SSH_KEY" "$src" "$target"

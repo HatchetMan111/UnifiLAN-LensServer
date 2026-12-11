@@ -380,6 +380,7 @@ case_guest_fe80_only() {
     assert_contains "$OUT" "Nur IPv6-Link-Local" "fe80-Akzeptanz mit Warnung"
     assert_contains "$OUT" "VM-IP (Link-Local): fe80::" "Link-Local als VM-IP übernommen"
     assert_contains "$OUT" "UnifLAN-LENS ist bereit!" "Install läuft über fe80-SSH durch"
+    assert_file_contains "$HARNESS_STATE/scp-calls.log" "[fe80::82:f4ff:fe6f:fcc1%vmbr0]" "scp-Ziel mit literaler Zone (% statt %25)"
 }
 
 case_error_chain() {
