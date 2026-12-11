@@ -27,8 +27,11 @@ case "$url" in
         printf 'dummy-apt-ntop-deb' > "$out"
         ;;
     http://127.0.0.1:*/|http://10.0.0.*:*/*|*fe80*)
-        # UI-Check: 302 nur wenn ntopng aktiv ist (sonst 000)
-        if [[ -f "$STATE/systemd/ntopng.service.active" ]]; then
+        # UI-Check: 302 nur wenn ntopng aktiv ist (sonst 000);
+        # HARNESS_HTTP_DEAD=1 simuliert "Service aktiv, HTTP tot"
+        if [[ "${HARNESS_HTTP_DEAD:-0}" == "1" ]]; then
+            printf '000'
+        elif [[ -f "$STATE/systemd/ntopng.service.active" ]]; then
             printf '302'
         else
             printf '000'

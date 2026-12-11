@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Mock: journalctl – deterministische Diagnose-Zeile für Verify-Fehlerpfade.
+echo "mock-journalctl-ntopng-line"
+exit 0

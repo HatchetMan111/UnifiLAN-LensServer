@@ -749,6 +749,8 @@ verify_installation() {
 
     # Web-UI antwortet (in der VM UND von außen; ntopng liefert 200 oder
     # einen Redirect auf die Login-Seite – beides ist „erreichbar“).
+    # Erststart kann auf ausgelasteten Hosts >60 s dauern (Live-Fund
+    # ProxSmartHome: Service aktiv, HTTP nach 60 s noch 000) → 180 s geben.
     tries=0
     while true; do
         code=$(vm_ssh "$ip" "curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:${PORT}/" || true)
@@ -757,10 +759,16 @@ verify_installation() {
             break
         fi
         tries=$((tries + 1))
-        if [[ $tries -ge 30 ]]; then
-            die "ntopng antwortet nicht (letzter HTTP-Code: ${code:-unbekannt}).\n  Debug: qm guest exec $VM_ID -- journalctl -u ntopng -e"
+        if [[ $tries -ge 90 ]]; then
+            err "ntopng antwortet nicht (letzter HTTP-Code: ${code:-unbekannt})."
+            info "ntopng-Diagnose aus der VM (Journal + lauschende Ports):"
+            vm_ssh "$ip" "journalctl -u ntopng -n 40 --no-pager 2>/dev/null; echo ---PORTS---; ss -tlnp 2>/dev/null | head -n 25" 2>/dev/null | sed 's/^/    /' || true
+            die "ntopng Web-UI nicht erreichbar (s. Diagnose oben).\n  Debug: qm guest exec $VM_ID -- journalctl -u ntopng -e"
         fi
-        sleep 2
+        if [[ $((tries % 30)) -eq 0 ]]; then
+            info "… Web-UI noch nicht bereit nach ~$((tries * 2)) s (ntopng-Erststart kann dauern)"
+        fi
+        sleep "${WAIT_SLEEP_SEC:-2}"
     done
 
     # War die Management-IP nur Link-Local, hat das In-VM-Setup evtl. eine
@@ -786,10 +794,10 @@ verify_installation() {
             break
         fi
         tries=$((tries + 1))
-        if [[ $tries -ge 15 ]]; then
+        if [[ $tries -ge 45 ]]; then
             die "ntopng vom Host aus nicht erreichbar (HTTP-Code: ${code:-unbekannt}).\n  Firewall am Router/PVE? Port $PORT auf die VM freigeben."
         fi
-        sleep 2
+        sleep "${WAIT_SLEEP_SEC:-2}"
     done
 
     # Mirror-NIC + erste Pakete? (kein Die – der UniFi-Mirror wird oft erst
