@@ -5,6 +5,16 @@
 set -uo pipefail
 echo "mock-apt-get: $*" >> "${HARNESS_STATE:?}/apt-get.log"
 
+# HARNESS_APT_HOLD: erster Aufruf startet einen echten "apt-get"-Prozess
+# (Binary-Kopie von sleep unter dem Namen apt-get), damit wait_for_apt_lock
+# im Inner-Setup einen gehaltenen Lock sieht.
+if [[ "${HARNESS_APT_HOLD:-0}" == "1" && ! -f "${HARNESS_STATE:?}/apt-hold-started" ]]; then
+    touch "${HARNESS_STATE}/apt-hold-started"
+    cp "$(command -v sleep)" "${HARNESS_STATE}/apt-get" 2>/dev/null || true
+    chmod +x "${HARNESS_STATE}/apt-get" 2>/dev/null || true
+    "${HARNESS_STATE}/apt-get" 5 >/dev/null 2>&1 &
+fi
+
 case " $* " in
     *"apt-ntop-stable.deb"*)
         mkdir -p /etc/apt/sources.list.d

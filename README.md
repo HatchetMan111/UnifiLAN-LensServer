@@ -135,6 +135,7 @@ In der UI lohnen sich v. a.: **Hosts** (Top-Talker), **Flows** (aktive Verbindun
 | Symptom | Prüfen |
 |---|---|
 | Warteschleife „noch keine IP“ / nur `fe80::…` | VM hat keine DHCPv4-Lease: MAC der Management-NIC im UniFi-DHCP prüfen (Lease da? Switch-Port/VLAN ok?). Der Installer akzeptiert nach ~30 s die Link-Local-Adresse (SSH mit Zone-ID) und fordert in der VM per DHCP nach; bei Timeout druckt er Gast-Diagnose (`ip -o addr`, `cloud-init status`) — Ausgabe mitschicken |
+| `E: Could not get lock … held by process … (apt-get)` im Setup | Hintergrund-apt (apt-daily) war aktiv — der Installer wartet jetzt automatisch bis zu ~120 s auf die Lock-Freigabe und setzt dann fort. Hängt es dauerhaft: in der VM `pgrep -a apt` prüfen |
 | UI leer / 0 Pakete auf der Mirror-NIC | UniFi-Mirror-Regel aktiv? Richtung RX+TX? 2-NIC-Modus: Kabel Switch-Zielport → Host-NIC2 gesteckt, NIC in `vmbr-spiegel`? Single-NIC-Modus: Ziel-Port ist der Uplink-Port des Hosts selbst. Im Gast: `cat /etc/ntopng/mirror-iface.name`, `ip -s link show dev <iface>`, Test: `tcpdump -i <iface> -c 20` (in der VM-Console) |
 | Installation startet nicht mit „VM existiert bereits“ | Aus einem abgebrochenen Lauf blieb eine `UnifLAN-LENS`/`ntopng`-VM zurück: `--update` für In-Place, `--force` für Neuaufbau (löscht die VM!) |
 | „Storage 'local-lvm' existiert auf diesem Host nicht“ | `pvesm status` zeigt die echten Storage-Namen → mit `--storage <name>` neu starten. Der Installer bricht dafür *vor* der VM-Erstellung ab und listet die vorhandenen Storages |

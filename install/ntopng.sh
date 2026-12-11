@@ -582,7 +582,24 @@ else
     cloud-init status 2>/dev/null || true
 fi
 
+wait_for_apt_lock() {
+    # apt-daily/unattended-upgrades im Hintergrund hält sonst den dpkg-Lock
+    # und unsere apt-Aufrufe sterben mit Exit 100 (Live-Fund ProxSmartHome).
+    # Vor jedem apt Schritt kurz warten, bis kein apt/dpkg mehr läuft.
+    local tries=0
+    while pgrep -x apt-get >/dev/null 2>&1 || pgrep -x apt >/dev/null 2>&1 || pgrep -x dpkg >/dev/null 2>&1; do
+        tries=$((tries + 1))
+        if [[ $tries -ge 60 ]]; then
+            echo "    WARNUNG: apt/dpkg-Lock nach ~120 s immer noch gehalten – mache weiter (apt-Meldung wird sichtbar)"
+            return 0
+        fi
+        echo "    warte auf apt-Lock (anderer apt/dpkg-Prozess läuft) ..."
+        sleep "${WAIT_SLEEP_SEC:-2}"
+    done
+}
+
 echo ">>> Basis-Pakete (Guest-Agent, Zeit, Capture-Tools) ..."
+wait_for_apt_lock
 apt-get update -qq
 apt-get install -y -qq qemu-guest-agent ca-certificates curl wget iproute2 ethtool >/dev/null
 systemctl enable --now qemu-guest-agent >/dev/null 2>&1 || true
@@ -645,6 +662,7 @@ echo ">>> ntop-APT-Repo (stable, bookworm) eintragen ..."
 cd /tmp
 curl -fsSL --retry 3 "${NTOP_DEB_URL:-https://packages.ntop.org/apt-stable/bookworm/all/apt-ntop-stable.deb}" -o apt-ntop-stable.deb
 # Ausgabe sichtbar lassen: postinst macht apt update – Fehler sonst unsichtbar
+wait_for_apt_lock
 apt-get install -y -qq ./apt-ntop-stable.deb
 rm -f ./apt-ntop-stable.deb
 # Das Paket legt ntop-stable.list an (NICHT ntop.list – Live-Fund); wir
@@ -656,7 +674,9 @@ if ! compgen -G "/etc/apt/sources.list.d/ntop*.list" >/dev/null; then
 fi
 
 echo ">>> ntopng + redis installieren ..."
+wait_for_apt_lock
 apt-get update -qq
+wait_for_apt_lock
 apt-get install -y -qq ntopng
 ntopng --version | head -1 || true
 systemctl enable redis-server.service >/dev/null 2>&1 \

@@ -397,6 +397,17 @@ case_http_dead_diagnostics() {
     assert_contains "$OUT" "ntopng Web-UI nicht erreichbar" "klare Fehlermeldung am Ende"
 }
 
+case_apt_lock_waits() {
+    # Live-Fund (ProxSmartHome): apt-daily haelt den dpkg-Lock, unser
+    # apt-Aufruf stirbt mit Exit 100. Installer muss auf den Lock warten
+    # statt abzubrechen. WAIT_SLEEP_SEC=1 haelt den Case kurz (Halter 5 s).
+    export WAIT_SLEEP_SEC=1
+    run_installer --single-nic
+    assert_eq "$RC" 0 "Install-Exit-Code 0 trotz gehaltenem apt-Lock"
+    assert_contains "$OUT" "warte auf apt-Lock" "Lock-Warten wird angekündigt"
+    assert_contains "$OUT" "UnifLAN-LENS ist bereit!" "Install läuft nach Lock-Freigabe durch"
+}
+
 case_error_chain() {
     run_installer
     assert_eq "$RC" 9 "qm create-Fehler → Exit-Code 9 durchgereicht"
@@ -421,7 +432,7 @@ declare -A PRESETS=(
     [single_nic]=fresh [mirror_port_autosingle]=fresh
     [storage_missing]=nostorage [import_fail_output]=fresh [import_new_format]=fresh
     [guest_agent_fallback]=fresh [guest_ipv6_first]=fresh [guest_fe80_only]=fresh
-    [http_dead_diagnostics]=fresh
+    [http_dead_diagnostics]=fresh [apt_lock_waits]=fresh
     [update_stopped]=existing-stopped [status_running]=status-running
     [status_stopped]=status-stopped [uninstall_yes]=uninstall
     [dup_hostname]=dup [options_custom]=fresh [help]=fresh
@@ -451,6 +462,9 @@ declare -A GUEST_V6ONLY=(
 declare -A HTTP_DEAD=(
     [http_dead_diagnostics]=1
 )
+declare -A APT_HOLD=(
+    [apt_lock_waits]=1
+)
 declare -A NEIGH_IP=(
     [guest_fe80_only]=""
 )
@@ -470,7 +484,7 @@ run_case() {
         HARNESS_IMPORT_FORMAT="${IMPORT_FORMAT[$name]:-alt}" \
         HARNESS_GUEST_NOAGENT="${GUEST_NOAGENT[$name]:-0}" HARNESS_NEIGH_IP="${NEIGH_IP[$name]-10.0.0.99}" \
         HARNESS_GUEST_V6FIRST="${GUEST_V6FIRST[$name]:-0}" HARNESS_GUEST_V6ONLY="${GUEST_V6ONLY[$name]:-0}" \
-        HARNESS_HTTP_DEAD="${HTTP_DEAD[$name]:-0}"
+        HARNESS_HTTP_DEAD="${HTTP_DEAD[$name]:-0}" HARNESS_APT_HOLD="${APT_HOLD[$name]:-0}"
 
     if [[ "$name" == "non_root" ]]; then
         # Läuft bewusst ohne unshare (EUID bleibt unprivilegiert)
@@ -512,6 +526,7 @@ CASES=(
     guest_ipv6_first
     guest_fe80_only
     http_dead_diagnostics
+    apt_lock_waits
     update_stopped
     status_running
     status_stopped
