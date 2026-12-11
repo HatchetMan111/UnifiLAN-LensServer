@@ -557,10 +557,14 @@ if ! ip -o -4 addr show scope global 2>/dev/null | grep -q "inet "; then
             continue
         fi
         echo "    keine IPv4 – DHCP-Versuch auf $iface ..."
+        # Ausgabe sichtbar lassen (Setup-Log): DHCP-Erfolg/-Fehler ist die
+        # entscheidende Diagnose, ob Gast- oder UniFi-Seite klemmt.
         if command -v dhclient >/dev/null 2>&1; then
-            timeout 30 dhclient -v "$iface" >/dev/null 2>&1 || true
+            timeout 30 dhclient -v "$iface" || true
         elif command -v dhcpcd >/dev/null 2>&1; then
-            timeout 30 dhcpcd -w "$iface" >/dev/null 2>&1 || true
+            timeout 30 dhcpcd -w "$iface" || true
+        else
+            echo "    weder dhclient noch dhcpcd im Image vorhanden"
         fi
         break
     done
@@ -569,6 +573,10 @@ if ip -o -4 addr show scope global 2>/dev/null | grep -q "inet "; then
     echo "    IPv4 vorhanden: $(ip -o -4 addr show scope global 2>/dev/null | awk '{print $4}' | head -1)"
 else
     echo "    WARNUNG: weiterhin keine IPv4 – apt-Schritte werden ohne Netz fehlschlagen (DHCP/UniFi-Link prüfen)"
+    echo "    Netzwerkzustand der VM zur Diagnose:"
+    ip -o addr show 2>/dev/null | head -n 20 || true
+    ip route show 2>/dev/null || true
+    cloud-init status 2>/dev/null || true
 fi
 
 echo ">>> Basis-Pakete (Guest-Agent, Zeit, Capture-Tools) ..."
